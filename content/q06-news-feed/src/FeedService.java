@@ -15,7 +15,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * author's own timeline and merged at read time. Thread-safe: concurrent maps, synchronized Timelines, atomic ids.
  */
 public final class FeedService {
-    public record Page(List<Post> posts, long nextCursor) {}
+    public record Cursor(long asOf, double score, long id) {}
+
+    /** {@code next} is null on the last page. */
+    public record Page(List<Post> posts, Cursor next) {}
 
     public static final long FIRST_PAGE = Long.MAX_VALUE;
 
@@ -64,24 +67,42 @@ public final class FeedService {
         return p.like(user);
     }
 
-    public Page home(String user, int limit, long cursor) {
+    /**
+     * One page of the ranked home feed. The cursor is the (score, id) of the last post shown plus the instant scores
+     * were computed at, so every page ranks the same candidate set in the same total order for any Ranker, and the
+     * next page is exactly the posts ranking strictly after the cursor. A null cursor starts a new feed session.
+     */
+    public Page home(String user, int limit, Cursor cursor) {
+        long asOf = cursor == null ? clock.millis() : cursor.asOf();
         Map<Long, Post> candidates = new LinkedHashMap<>();
-        for (Post p : timeline(home, user).before(cursor, limit * 4)) candidates.put(p.id, p);
+        for (Post p : timeline(home, user).before(FIRST_PAGE, timelineCapacity)) candidates.put(p.id, p);
         for (String author : graph.followingOf(user)) {
             if (isCelebrity(author)) {
-                for (Post p : timeline(authored, author).before(cursor, limit * 4)) candidates.put(p.id, p);
+                for (Post p : timeline(authored, author).before(FIRST_PAGE, timelineCapacity)) candidates.put(p.id, p);
             }
         }
-        long now = clock.millis();
-        List<Post> ranked = new ArrayList<>();
+        List<Scored> ranked = new ArrayList<>();
         for (Post p : candidates.values()) {
-            if (graph.isFollowing(user, p.author)) ranked.add(p);
+            if (!graph.isFollowing(user, p.author)) continue;
+            Scored sp = new Scored(p, ranker.score(p, asOf));
+            if (cursor == null || sp.rankedAfter(cursor)) ranked.add(sp);
         }
-        ranked.sort(Comparator.<Post>comparingDouble(p -> ranker.score(p, now)).reversed()
-                .thenComparing(Comparator.<Post>comparingLong(p -> p.id).reversed()));
-        List<Post> page = ranked.size() > limit ? new ArrayList<>(ranked.subList(0, limit)) : ranked;
-        long next = page.stream().mapToLong(p -> p.id).min().orElse(cursor);
+        ranked.sort(Comparator.<Scored>comparingDouble(sp -> sp.score).reversed()
+                .thenComparing(Comparator.<Scored>comparingLong(sp -> sp.post.id).reversed()));
+        List<Post> page = new ArrayList<>();
+        for (Scored sp : ranked.subList(0, Math.min(limit, ranked.size()))) page.add(sp.post);
+        Cursor next = null;
+        if (ranked.size() > limit) {
+            Scored last = ranked.get(limit - 1);
+            next = new Cursor(asOf, last.score, last.post.id);
+        }
         return new Page(page, next);
+    }
+
+    private record Scored(Post post, double score) {
+        boolean rankedAfter(Cursor c) {
+            return score < c.score() || (score == c.score() && post.id < c.id());
+        }
     }
 
     public List<Post> userTimeline(String author, int limit) {

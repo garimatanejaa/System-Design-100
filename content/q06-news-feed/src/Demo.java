@@ -55,7 +55,7 @@ public class Demo {
         long p1 = feed.post("alice", "first");
         long p2 = feed.post("alice", "second");
         check(feed.cachedHomeSize("fan1") == 2 && feed.cachedHomeSize("fan2") == 2, "fan-out wrote to followers");
-        check(ids(feed.home("fan1", 10, FeedService.FIRST_PAGE).posts()).equals(List.of(p2, p1)), "newest first");
+        check(ids(feed.home("fan1", 10, null).posts()).equals(List.of(p2, p1)), "newest first");
         check(feed.cachedHomeSize("stranger") == 0, "non-followers get nothing");
         try {
             feed.post("alice", "  ");
@@ -66,9 +66,9 @@ public class Demo {
 
         // Follow backfills recent posts; unfollow hides them immediately
         feed.follow("late", "alice");
-        check(ids(feed.home("late", 10, FeedService.FIRST_PAGE).posts()).equals(List.of(p2, p1)), "backfill on follow");
+        check(ids(feed.home("late", 10, null).posts()).equals(List.of(p2, p1)), "backfill on follow");
         feed.unfollow("late", "alice");
-        check(feed.home("late", 10, FeedService.FIRST_PAGE).posts().isEmpty(), "unfollow hides posts");
+        check(feed.home("late", 10, null).posts().isEmpty(), "unfollow hides posts");
         check(ids(feed.userTimeline("alice", 10)).equals(List.of(p2, p1)), "user timeline");
 
         // Celebrity: reaching the threshold stops fan-out, reads merge pulled posts in order
@@ -78,24 +78,23 @@ public class Demo {
         long s1 = feed.post("star", "celebrity post");
         check(feed.cachedHomeSize("fan3") == 0, "celebrity posts are not fanned out");
         long p3 = feed.post("alice", "third");
-        List<Post> merged = feed.home("fan1", 10, FeedService.FIRST_PAGE).posts();
+        List<Post> merged = feed.home("fan1", 10, null).posts();
         check(ids(merged).equals(List.of(p3, s1, p2, p1)), "pull merged with push, deduped and ordered");
-        check(ids(feed.home("fan3", 10, FeedService.FIRST_PAGE).posts()).equals(List.of(s1)), "pulled at read time");
+        check(ids(feed.home("fan3", 10, null).posts()).equals(List.of(s1)), "pulled at read time");
 
         // Cursor pagination: no gaps or duplicates
         FeedService big = new FeedService(clock, Ranker.chronological(), 1000, 100);
         big.follow("reader", "writer");
         for (int i = 0; i < 25; i++) big.post("writer", "post " + i);
         Set<Long> seen = new HashSet<>();
-        long cursor = FeedService.FIRST_PAGE;
+        FeedService.Cursor cursor = null;
         int pages = 0;
-        while (true) {
+        do {
             FeedService.Page page = big.home("reader", 10, cursor);
-            if (page.posts().isEmpty()) break;
             for (Post p : page.posts()) check(seen.add(p.id), "duplicate across pages");
-            cursor = page.nextCursor();
+            cursor = page.next();
             pages++;
-        }
+        } while (cursor != null);
         check(seen.size() == 25 && pages == 3, "all posts paged exactly once");
 
         // Timelines are bounded
@@ -110,10 +109,30 @@ public class Demo {
         long old = ranked.post("writer", "popular but older");
         clock.advanceHours(1);
         long fresh = ranked.post("writer", "fresh");
-        check(ids(ranked.home("reader", 10, FeedService.FIRST_PAGE).posts()).equals(List.of(fresh, old)), "no likes: newer wins");
+        check(ids(ranked.home("reader", 10, null).posts()).equals(List.of(fresh, old)), "no likes: newer wins");
         check(ranked.like("u1", old) && !ranked.like("u1", old), "like is idempotent per user");
         for (int i = 2; i <= 6; i++) ranked.like("u" + i, old);
-        check(ids(ranked.home("reader", 10, FeedService.FIRST_PAGE).posts()).equals(List.of(old, fresh)), "likes outrank recency");
+        check(ids(ranked.home("reader", 10, null).posts()).equals(List.of(old, fresh)), "likes outrank recency");
+
+        // Ranked pagination: engagement order is stable across pages, no gaps or duplicates, for a non-chronological ranker
+        FeedService liked = new FeedService(clock, Ranker.engagement(6), 1000, 100);
+        liked.follow("reader", "writer");
+        List<Long> postIds = new ArrayList<>();
+        for (int i = 0; i < 23; i++) {
+            postIds.add(liked.post("writer", "p" + i));
+            clock.advanceHours(1);
+        }
+        for (int i = 0; i < 23; i += 3) for (int u = 0; u < i; u++) liked.like("fan" + u, postIds.get(i));
+        List<Long> allAtOnce = ids(liked.home("reader", 100, null).posts());
+        List<Long> paged = new ArrayList<>();
+        FeedService.Cursor c = null;
+        do {
+            FeedService.Page page = liked.home("reader", 5, c);
+            paged.addAll(ids(page.posts()));
+            c = page.next();
+        } while (c != null);
+        check(paged.equals(allAtOnce) && new HashSet<>(paged).size() == 23, "pages concatenate to the single ranked order");
+        check(!allAtOnce.equals(ids(liked.userTimeline("writer", 100))), "ranked order differs from chronological");
 
         // Concurrent posts and follows: nothing lost, nothing duplicated
         FeedService conc = new FeedService(clock, Ranker.chronological(), 1000, 10_000);
@@ -132,7 +151,7 @@ public class Demo {
         start.countDown();
         pool.shutdown();
         check(pool.awaitTermination(30, TimeUnit.SECONDS), "workers finished");
-        List<Post> all = conc.home("sink", 10_000, FeedService.FIRST_PAGE).posts();
+        List<Post> all = conc.home("sink", 10_000, null).posts();
         check(all.size() == writers * perWriter && new HashSet<>(ids(all)).size() == all.size(), "no lost or duplicate posts");
         for (int i = 1; i < all.size(); i++) check(all.get(i - 1).id > all.get(i).id, "order holds under concurrency");
 
