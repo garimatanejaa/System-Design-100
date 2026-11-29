@@ -3,6 +3,7 @@ package content
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -189,29 +190,14 @@ func ExportSQL(ctx context.Context, st *store.Store) (string, error) {
 	return b.String(), nil
 }
 
-// sqlStr quotes s as a SQL string literal (single quotes doubled). Line breaks
-// are spliced in with char(10)/char(13) so every statement stays on one line:
-// no line of the dump can then look like a transaction-control statement to
-// SeedFromSQL's guard, whatever the Java sources or notes contain.
+// sqlStr quotes s as a SQL string literal (single quotes doubled). A string
+// with a line break is emitted as one CAST(X'hex' AS TEXT) term: a single
+// expression node (no || chain, so SQLite's expression depth limit never
+// applies to large sources) and no raw newline, so no dump line can look like a
+// transaction statement to SeedFromSQL's guard.
 func sqlStr(s string) string {
-	q := func(p string) string { return "'" + strings.ReplaceAll(p, "'", "''") + "'" }
-	if !strings.ContainsAny(s, "\r\n") {
-		return q(s)
+	if strings.ContainsAny(s, "\r\n") {
+		return "CAST(X'" + strings.ToUpper(hex.EncodeToString([]byte(s))) + "' AS TEXT)"
 	}
-	var parts []string
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] != '\n' && s[i] != '\r' {
-			continue
-		}
-		if i > start {
-			parts = append(parts, q(s[start:i]))
-		}
-		parts = append(parts, map[byte]string{'\n': "char(10)", '\r': "char(13)"}[s[i]])
-		start = i + 1
-	}
-	if start < len(s) {
-		parts = append(parts, q(s[start:]))
-	}
-	return strings.Join(parts, "||")
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }

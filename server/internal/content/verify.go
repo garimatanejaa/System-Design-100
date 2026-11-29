@@ -33,10 +33,53 @@ var forbiddenMarkers = []*regexp.Regexp{
 // same form the TypeScript verifier reported them (RegExp.source).
 var forbiddenMarkerSource = []string{`\bTODO\b`, `\bFIXME\b`, `UnsupportedOperationException\(\s*"not implemented"`}
 
-const (
-	javacTimeout = 60 * time.Second
-	javaTimeout  = 30 * time.Second
+// Timeouts and the output cap are variables so tests can shrink them.
+var (
+	javacTimeout   = 60 * time.Second
+	javaTimeout    = 30 * time.Second
+	maxCapturedOut = 64 << 10
 )
+
+// limitedBuffer keeps the first max bytes written and discards the rest, so a
+// chatty Demo cannot exhaust memory.
+type limitedBuffer struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if room := l.max - l.buf.Len(); room > 0 {
+		if len(p) <= room {
+			l.buf.Write(p)
+		} else {
+			l.buf.Write(p[:room])
+			l.truncated = true
+		}
+	} else if len(p) > 0 {
+		l.truncated = true
+	}
+	return len(p), nil
+}
+
+func (l *limitedBuffer) Bytes() []byte {
+	if l.truncated {
+		return append(append([]byte(nil), l.buf.Bytes()...), []byte("\n... output truncated ...")...)
+	}
+	return l.buf.Bytes()
+}
+
+// childEnv is the parent environment minus JVM option injection variables.
+func childEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "JAVA_TOOL_OPTIONS=") || strings.HasPrefix(kv, "_JAVA_OPTIONS=") || strings.HasPrefix(kv, "JDK_JAVA_OPTIONS=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
 
 // plainJavaName reports whether name is a bare *.java file name (no directories,
 // no traversal), so it is safe to write below a temp directory.
@@ -78,8 +121,10 @@ func runTool(timeout time.Duration, dir, name string, args ...string) (string, b
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 2 * time.Second
-	var so, se bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &so, &se
+	cmd.Env = childEnv()
+	killProcessGroup(cmd)
+	so, se := &limitedBuffer{max: maxCapturedOut}, &limitedBuffer{max: maxCapturedOut}
+	cmd.Stdout, cmd.Stderr = so, se
 	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return fmt.Sprintf("timed out after %s\n%s", timeout, cmdErrText(err, so.Bytes(), se.Bytes())), false
