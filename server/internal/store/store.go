@@ -2,12 +2,14 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -94,10 +96,23 @@ type Store struct {
 
 // Open opens (creating if needed) the database at path and applies pending migrations.
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	const pragmas = "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	inMemory := path == "" || path == ":memory:"
+	var dsn string
+	if inMemory {
+		// Each in-memory connection is a separate database, so pin the pool to one connection.
+		dsn = "file::memory:?" + pragmas
+	} else {
+		dsn = "file:" + (&url.URL{Path: path}).EscapedPath() + "?" + pragmas
+	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
+	}
+	if inMemory {
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+		db.SetConnMaxLifetime(0)
 	}
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
@@ -181,20 +196,57 @@ func (s *Store) immediate(ctx context.Context, fn func(*sql.Conn) error) error {
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-func blobOr(b json.RawMessage, def string) string {
-	if len(b) == 0 {
-		return def
+// normBlob trims a raw JSON blob. Empty or JSON null yields ok=false (caller applies
+// the default: NULL for design, "[]" for requirements/tradeoffs/hints). Invalid JSON is an error.
+func normBlob(name string, b json.RawMessage) (string, bool, error) {
+	t := bytes.TrimSpace(b)
+	if len(t) == 0 || bytes.Equal(t, []byte("null")) {
+		return "", false, nil
 	}
-	return string(b)
+	if !json.Valid(t) {
+		return "", false, fmt.Errorf("store: %s is not valid JSON", name)
+	}
+	return string(t), true, nil
+}
+
+func blobOr(name string, b json.RawMessage, def string) (string, error) {
+	v, ok, err := normBlob(name, b)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return def, nil
+	}
+	return v, nil
 }
 
 // PutQuestion upserts the question and replaces all of its child rows atomically.
+//
+// Blob handling: design that is empty/null is stored as SQL NULL (hasDesign=false);
+// requirements, tradeoffs and think hints that are empty/null are stored as "[]".
+// Any non-empty blob must be valid JSON, otherwise PutQuestion fails before writing.
 func (s *Store) PutQuestion(ctx context.Context, q Question) error {
-	return s.immediate(ctx, func(c *sql.Conn) error {
-		var design any
-		if len(q.Design) > 0 {
-			design = string(q.Design)
+	var design any
+	if v, ok, err := normBlob("design", q.Design); err != nil {
+		return err
+	} else if ok {
+		design = v
+	}
+	req, err := blobOr("requirements", q.Requirements, "[]")
+	if err != nil {
+		return err
+	}
+	trade, err := blobOr("tradeoffs", q.Tradeoffs, "[]")
+	if err != nil {
+		return err
+	}
+	hints := make([]string, len(q.Think))
+	for i, t := range q.Think {
+		if hints[i], err = blobOr("think hints", t.Hints, "[]"); err != nil {
+			return err
 		}
+	}
+	return s.immediate(ctx, func(c *sql.Conn) error {
 		hidden := 0
 		if q.Hidden {
 			hidden = 1
@@ -207,7 +259,7 @@ func (s *Store) PutQuestion(ctx context.Context, q Question) error {
 			  notes=excluded.notes, hidden=excluded.hidden, requirements=excluded.requirements, tradeoffs=excluded.tradeoffs,
 			  design=excluded.design, updated_at=excluded.updated_at`,
 			q.ID, q.N, q.Title, q.Category, q.PlaybookSection, q.Tagline, q.Level, q.Track, q.Notes, hidden,
-			blobOr(q.Requirements, "[]"), blobOr(q.Tradeoffs, "[]"), design, now()); err != nil {
+			req, trade, design, now()); err != nil {
 			return err
 		}
 		for _, t := range []string{"concepts", "think_prompts", "java_files", "snippets"} {
@@ -223,7 +275,7 @@ func (s *Store) PutQuestion(ctx context.Context, q Question) error {
 		}
 		for i, x := range q.Think {
 			if _, err := c.ExecContext(ctx, `INSERT INTO think_prompts (question_id, ord, prompt, hints) VALUES (?,?,?,?)`,
-				q.ID, i, x.Prompt, blobOr(x.Hints, "[]")); err != nil {
+				q.ID, i, x.Prompt, hints[i]); err != nil {
 				return err
 			}
 		}
