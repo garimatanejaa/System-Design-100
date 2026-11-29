@@ -69,6 +69,327 @@
       "Counter weights the previous window"
     ]
   },
+  "design": {
+    "overview": "Each request carries a subject key (user id, IP, API key). KeyedRateLimiter lazily creates one RateLimiter per key from a rule-specific factory (TokenBucket, SlidingWindowLog or SlidingWindowCounter) and asks it to consume a permit. The limiter returns a Decision: allowed with remaining quota, or denied with a retryAfter hint. In production the per-key state lives in a shared store such as Redis so every API gateway node enforces the same limit, with each check executed atomically.",
+    "schema": {
+      "tables": [
+        {
+          "name": "rate_rules",
+          "purpose": "Configured limits: which algorithm and numbers apply to which kind of subject or route.",
+          "columns": [
+            {
+              "name": "rule_id",
+              "type": "varchar(64)",
+              "key": "pk",
+              "note": "e.g. api:free-tier"
+            },
+            {
+              "name": "algorithm",
+              "type": "varchar(24)",
+              "note": "Which limiter the factory builds"
+            },
+            {
+              "name": "limit_count",
+              "type": "int",
+              "note": "Capacity (bucket size) or max requests per window"
+            },
+            {
+              "name": "window_ms",
+              "type": "bigint",
+              "note": "Window length; for a token bucket, with limit gives the refill rate"
+            },
+            {
+              "name": "refill_per_sec",
+              "type": "double",
+              "note": "Token bucket only; NULL for window algorithms"
+            },
+            {
+              "name": "subject_type",
+              "type": "varchar(16)",
+              "key": "index",
+              "note": "user, ip or api_key"
+            }
+          ]
+        },
+        {
+          "name": "bucket_state",
+          "purpose": "Token bucket state per key: Redis hash rl:tb:{rule}:{key}, updated by one Lua script, expiring after idle.",
+          "columns": [
+            {
+              "name": "key",
+              "type": "varchar(128)",
+              "key": "pk",
+              "note": "rl:tb:{rule_id}:{subject}; also the hash-slot/shard key"
+            },
+            {
+              "name": "rule_id",
+              "type": "varchar(64)",
+              "key": "fk"
+            },
+            {
+              "name": "tokens",
+              "type": "double",
+              "note": "Fractional tokens left after refill"
+            },
+            {
+              "name": "last_refill_ms",
+              "type": "bigint",
+              "note": "Timestamp of last refill, so refill is computed lazily"
+            },
+            {
+              "name": "ttl_s",
+              "type": "int",
+              "note": "EXPIRE set to about the time to refill fully; mirrors evictIdle"
+            }
+          ]
+        },
+        {
+          "name": "request_log",
+          "purpose": "Sliding window log per key: Redis sorted set rl:sw:{rule}:{key}, one member per accepted request.",
+          "columns": [
+            {
+              "name": "key",
+              "type": "varchar(128)",
+              "key": "pk",
+              "note": "rl:sw:{rule_id}:{subject}"
+            },
+            {
+              "name": "score_ts_ms",
+              "type": "bigint",
+              "key": "index",
+              "note": "Sorted-set score; ZREMRANGEBYSCORE trims entries older than the window"
+            },
+            {
+              "name": "member",
+              "type": "varchar(64)",
+              "note": "Unique request id so same-millisecond requests do not collapse"
+            }
+          ]
+        },
+        {
+          "name": "window_counters",
+          "purpose": "Sliding window counter state: one counter per fixed window, keys rl:swc:{rule}:{key}:{windowStart}.",
+          "columns": [
+            {
+              "name": "key",
+              "type": "varchar(160)",
+              "key": "pk",
+              "note": "Includes window start; current and previous windows are read"
+            },
+            {
+              "name": "count",
+              "type": "bigint",
+              "note": "INCRBY by permits; previous window weighted by overlap"
+            },
+            {
+              "name": "ttl_s",
+              "type": "int",
+              "note": "EXPIRE two windows, so old windows vanish by themselves"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "rate_rules",
+          "to": "bucket_state",
+          "kind": "1-n",
+          "label": "rule applies to many keys"
+        },
+        {
+          "from": "rate_rules",
+          "to": "request_log",
+          "kind": "1-n",
+          "label": "rule applies to many keys"
+        },
+        {
+          "from": "rate_rules",
+          "to": "window_counters",
+          "kind": "1-n",
+          "label": "rule applies to many keys"
+        }
+      ],
+      "enums": [
+        {
+          "name": "RuleAlgorithm",
+          "usedBy": "rate_rules.algorithm",
+          "values": [
+            {
+              "name": "TOKEN_BUCKET",
+              "meaning": "Burst up to capacity, long-run refill rate; O(1) state per key"
+            },
+            {
+              "name": "SLIDING_WINDOW_LOG",
+              "meaning": "Exact count over the last window; O(limit) state per key"
+            },
+            {
+              "name": "SLIDING_WINDOW_COUNTER",
+              "meaning": "Weighted blend of two fixed windows; O(1) approximation"
+            }
+          ]
+        }
+      ],
+      "storageNote": "Rules are small, rarely changing config: keep them in a relational table or config service and cache them in each gateway. The hot state (bucket_state, request_log, window_counters) is key-value with per-key TTL, so a Redis-style store fits; the tables here model keyspaces. Shard by the limiter key so one subject always hits one shard, and run each check-and-update as a single Lua script so it stays atomic across gateways, matching the instance lock in the Java."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "client",
+          "label": "API client",
+          "kind": "client"
+        },
+        {
+          "id": "gateway",
+          "label": "API gateway / KeyedRateLimiter",
+          "kind": "service",
+          "note": "Builds the per-key limiter and enforces the Decision"
+        },
+        {
+          "id": "rules",
+          "label": "Rules config",
+          "kind": "store",
+          "note": "rate_rules, cached in each gateway"
+        },
+        {
+          "id": "counters",
+          "label": "Counter store (Redis)",
+          "kind": "cache",
+          "note": "Token bucket hashes, sorted-set logs, window counters; sharded by key"
+        },
+        {
+          "id": "backend",
+          "label": "Backend service",
+          "kind": "service"
+        }
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "gateway",
+          "label": "request"
+        },
+        {
+          "from": "gateway",
+          "to": "rules",
+          "label": "load rule"
+        },
+        {
+          "from": "gateway",
+          "to": "counters",
+          "label": "atomic check+update"
+        },
+        {
+          "from": "counters",
+          "to": "gateway",
+          "label": "Decision data"
+        },
+        {
+          "from": "gateway",
+          "to": "backend",
+          "label": "forward if allowed"
+        },
+        {
+          "from": "gateway",
+          "to": "client",
+          "label": "429 + Retry-After"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Allowed request",
+          "steps": [
+            {
+              "from": "client",
+              "to": "gateway",
+              "text": "Request arrives; key derived from user id, IP or API key"
+            },
+            {
+              "from": "gateway",
+              "to": "rules",
+              "text": "Look up the rule (cached) to pick the algorithm and limits"
+            },
+            {
+              "from": "gateway",
+              "to": "counters",
+              "text": "tryAcquire(1): refill or trim, compare against the limit, record, all in one atomic script"
+            },
+            {
+              "from": "counters",
+              "to": "gateway",
+              "text": "Allowed with remaining quota"
+            },
+            {
+              "from": "gateway",
+              "to": "backend",
+              "text": "Forward the request"
+            }
+          ]
+        },
+        {
+          "name": "Throttled request",
+          "steps": [
+            {
+              "from": "client",
+              "to": "gateway",
+              "text": "Request arrives past the limit"
+            },
+            {
+              "from": "gateway",
+              "to": "counters",
+              "text": "tryAcquire(1) finds not enough tokens or window room"
+            },
+            {
+              "from": "counters",
+              "to": "gateway",
+              "text": "Denied with retryAfter computed from the oldest entry or refill rate"
+            },
+            {
+              "from": "gateway",
+              "to": "client",
+              "text": "Reject with 429 and Retry-After header"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Strategy",
+        "kind": "behavioral",
+        "where": "RateLimiter, TokenBucket, SlidingWindowLog, SlidingWindowCounter",
+        "why": "Different rules need different trade-offs: bursts (bucket), exactness (log), cheap approximation (counter). One interface lets a rule pick its algorithm.",
+        "alternative": "One hardcoded fixed-window counter: simplest but allows double-limit bursts at window boundaries."
+      },
+      {
+        "name": "Factory per key",
+        "kind": "creational",
+        "where": "KeyedRateLimiter",
+        "why": "A Supplier of limiters makes the algorithm swappable per rule while the registry stays generic across users, IPs and API keys.",
+        "alternative": "A single global limiter: cannot isolate one noisy client from the rest."
+      },
+      {
+        "name": "Atomic lazy creation",
+        "kind": "concurrency",
+        "where": "KeyedRateLimiter",
+        "why": "ConcurrentHashMap.computeIfAbsent guarantees exactly one limiter per key under concurrent first requests, so two threads never each get a full bucket.",
+        "alternative": "Check-then-put with a global lock: serializes all keys behind one mutex."
+      },
+      {
+        "name": "Monitor-guarded state",
+        "kind": "concurrency",
+        "where": "TokenBucket, SlidingWindowLog, SlidingWindowCounter",
+        "why": "Refill/trim, compare and consume must be one step or concurrent requests overspend the limit; the instance lock mirrors the Lua script used in the shared store.",
+        "alternative": "Lock-free compare-and-set on separate fields: cannot update tokens and timestamp together consistently."
+      },
+      {
+        "name": "Value object",
+        "kind": "structural",
+        "where": "Decision",
+        "why": "Allow or deny with remaining quota and retryAfter travels as one immutable result, so the gateway can set headers without re-reading limiter state.",
+        "alternative": "Return a boolean: loses the Retry-After hint clients need."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "token-bucket",
