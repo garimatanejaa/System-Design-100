@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NODE_H, NODE_W, estimateTextWidth, layoutArchitecture, routeBetween } from "./architecture";
-import type { ArchNode } from "../../scripts/lib/schema";
+import type { ArchNode } from "./types";
 
 const n = (id: string): ArchNode => ({ id, label: id, kind: "service" });
 const finite = (p: { x: number; y: number }) => Number.isFinite(p.x) && Number.isFinite(p.y);

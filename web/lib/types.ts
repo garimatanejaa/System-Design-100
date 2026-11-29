@@ -1,11 +1,9 @@
-/** Metadata for a practice question (content/qNN-slug/meta.json). Line numbers are 1-based, inclusive. */
-export interface SnippetRef {
-  id: string;
-  file: string;
-  startLine: number;
-  endLine: number;
-  label: string;
-}
+/** Shapes served by the Archetype API (`/api/questions`, `/api/questions/{id}`). */
+
+export const LEVELS = ["Beginner", "Intermediate", "Advanced"] as const;
+export const TRACKS = ["Infrastructure", "Communication", "Commerce", "Collaboration"] as const;
+export type Level = (typeof LEVELS)[number];
+export type Track = (typeof TRACKS)[number];
 
 export interface ConceptQ {
   id: string;
@@ -16,12 +14,17 @@ export interface ConceptQ {
   readFirst?: string;
 }
 
-export const LEVELS = ["Beginner", "Intermediate", "Advanced"] as const;
-export const TRACKS = ["Infrastructure", "Communication", "Commerce", "Collaboration"] as const;
-export type Level = (typeof LEVELS)[number];
-export type Track = (typeof TRACKS)[number];
+export interface Snippet {
+  id: string;
+  label: string;
+  code: string;
+  html: string;
+  lines: number;
+  chars: number;
+  file: string;
+}
 
-export interface ProblemMeta {
+export interface Problem {
   id: string;
   n: number;
   title: string;
@@ -32,9 +35,22 @@ export interface ProblemMeta {
   tradeoffs: string[];
   concepts: ConceptQ[];
   thinkItThrough: Record<string, string[]>;
-  snippets: SnippetRef[];
+  snippets: Snippet[];
   design?: Design;
   /** One-line pitch shown on the home library. */
+  tagline?: string;
+  level?: Level;
+  track?: Track;
+}
+
+export interface IndexEntry {
+  id: string;
+  n: number;
+  title: string;
+  category: string;
+  snippetCount: number;
+  conceptCount: number;
+  hasDesign: boolean;
   tagline?: string;
   level?: Level;
   track?: Track;
