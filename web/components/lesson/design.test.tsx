@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import meta from "../../../content/q00-sample/meta.json";
 import type { Design } from "../../lib/data";
@@ -51,15 +52,26 @@ describe("PatternCards", () => {
     expect(region.textContent).toContain("if/else chain");
     expect(region.closest("[aria-hidden='true']")).toBeNull();
   });
-  it("toggles with Enter and Space", () => {
+  it("toggles exactly once for Enter and for Space (native button semantics)", async () => {
+    const user = userEvent.setup();
     render(<PatternCards patterns={patterns} />);
     const b = screen.getByRole("button", { name: /Strategy/ });
-    fireEvent.keyDown(b, { key: "Enter" });
+    b.focus();
+    await user.keyboard("{Enter}");
     expect(b.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.keyDown(b, { key: "Enter" });
+    await user.keyboard("{Enter}");
     expect(b.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.keyDown(b, { key: " " });
+    await user.keyboard(" ");
     expect(b.getAttribute("aria-expanded")).toBe("true");
+  });
+  it("moves focus to the back button on flip and returns it to the front", () => {
+    render(<PatternCards patterns={patterns} />);
+    const front = screen.getByRole("button", { name: /Strategy/ });
+    fireEvent.click(front);
+    const back = screen.getByRole("button", { name: /Back to Strategy/ });
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Strategy/ }));
   });
 });
 
