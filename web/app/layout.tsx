@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { Nunito } from "next/font/google";
 import { Header } from "../components/Header";
 import { SITE } from "../lib/site";
 import "./globals.css";
+
+const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito", display: "swap" });
 
 export const metadata: Metadata = { title: `${SITE.name} Practice` };
 
@@ -11,7 +14,7 @@ const themeInit = `try{var t=JSON.parse(localStorage.getItem("archetype:theme:v1
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="mocha" suppressHydrationWarning>
+    <html lang="en" className={nunito.variable} data-theme="mocha" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
