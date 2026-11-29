@@ -1,0 +1,15 @@
+{
+  "name": "archetype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify": "tsx scripts/verify-content.ts",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

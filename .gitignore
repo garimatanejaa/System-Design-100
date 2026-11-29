@@ -1,0 +1,7 @@
+node_modules
+.superpowers
+web/out
+.next
+tmp
+.tmp
+*.class
