@@ -16,6 +16,8 @@ function fake(): Storage {
     get length() { return m.size; },
   } as Storage;
 }
+const S3 = stepsFor({});
+const S5 = stepsFor({ design: {} });
 const throwing = () => { throw new Error("denied"); };
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,16 +43,16 @@ describe("steps", () => {
 describe("progress storage", () => {
   it("markStepDone / finish", () => {
     vi.stubGlobal("localStorage", fake());
-    expect(markStepDone("q1", "learn")).toEqual({ newlyDone: true, questionFinished: false });
-    expect(markStepDone("q1", "learn").newlyDone).toBe(false);
-    markStepDone("q1", "type");
-    expect(markStepDone("q1", "recall")).toEqual({ newlyDone: true, questionFinished: true });
+    expect(markStepDone("q1", "learn", S3)).toEqual({ newlyDone: true, questionFinished: false });
+    expect(markStepDone("q1", "learn", S3).newlyDone).toBe(false);
+    markStepDone("q1", "type", S3);
+    expect(markStepDone("q1", "recall", S3)).toEqual({ newlyDone: true, questionFinished: true });
   });
   it("not finished when a step skipped", () => {
     vi.stubGlobal("localStorage", fake());
-    markStepDone("q1", "learn");
+    markStepDone("q1", "learn", S3);
     skipStep("q1", "type");
-    expect(markStepDone("q1", "recall").questionFinished).toBe(false);
+    expect(markStepDone("q1", "recall", S3).questionFinished).toBe(false);
     const q = readProgress().q1;
     expect(isFinished(q, stepsFor({}))).toBe(false);
     expect(questionFraction(q, stepsFor({}))).toBeCloseTo(2 / 3);
@@ -58,7 +60,7 @@ describe("progress storage", () => {
   it("done removes skipped", () => {
     vi.stubGlobal("localStorage", fake());
     skipStep("q1", "type");
-    markStepDone("q1", "type");
+    markStepDone("q1", "type", S3);
     expect(readProgress().q1.skipped).toEqual([]);
   });
   it("snippets", () => {
@@ -67,6 +69,31 @@ describe("progress storage", () => {
     expect(markSnippetTyped("q1", "s1")).toBe(false);
   });
   it("fraction of undefined", () => expect(questionFraction(undefined, ["learn"])).toBe(0));
+});
+
+describe("markStepDone regressions", () => {
+  it("design question with only learn/type/recall is not finished", () => {
+    vi.stubGlobal("localStorage", fake());
+    markStepDone("q", "learn", S5);
+    markStepDone("q", "type", S5);
+    expect(markStepDone("q", "recall", S5).questionFinished).toBe(false);
+  });
+  it("out of order finishes exactly once", () => {
+    vi.stubGlobal("localStorage", fake());
+    const res = (["recall", "learn", "type", "schema", "design"] as const).map((s) => markStepDone("q", s, S5).questionFinished);
+    expect(res).toEqual([false, false, false, false, true]);
+    expect(markStepDone("q", "design", S5)).toEqual({ newlyDone: false, questionFinished: false });
+  });
+  it("addXp/xpForSnippet guards", () => {
+    vi.stubGlobal("localStorage", fake());
+    addXp(10);
+    expect(addXp(NaN)).toBe(10);
+    expect(addXp(-5)).toBe(10);
+    expect(addXp(0)).toBe(10);
+    expect(xpForSnippet(NaN, false)).toBe(10);
+    expect(xpForSnippet(500, false)).toBe(20);
+    expect(xpForSnippet(-5, false)).toBe(10);
+  });
 });
 
 describe("xp", () => {
@@ -104,7 +131,7 @@ describe("resilience", () => {
   it("throwing storage", () => {
     vi.stubGlobal("localStorage", { getItem: throwing, setItem: throwing, removeItem: throwing });
     expect(readProgress()).toEqual({});
-    expect(() => markStepDone("q", "learn")).not.toThrow();
+    expect(() => markStepDone("q", "learn", S3)).not.toThrow();
     expect(() => skipStep("q", "learn")).not.toThrow();
     expect(() => markSnippetTyped("q", "s")).not.toThrow();
     expect(readXp()).toBe(0);
