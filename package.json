@@ -5,6 +5,7 @@
   "scripts": {
     "verify": "tsx scripts/verify-content.ts",
     "test": "vitest run",
+    "new-question": "tsx scripts/new-question.ts",
     "build:content": "tsx scripts/build-content.ts",
     "build": "npm run build:content && npm run build -w web"
   },
