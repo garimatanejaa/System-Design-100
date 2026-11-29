@@ -9,12 +9,12 @@ import {
 import { burst } from "../../lib/confetti";
 import { Pill } from "../ui/Pill";
 import { ProgressBar } from "../ui/ProgressBar";
-import { TypingPane } from "../TypingPane";
 import { ConceptPane } from "../ConceptPane";
 import { LearnStep } from "./LearnStep";
 import { LessonPath, STEP_TITLES } from "./LessonPath";
 import { SchemaStep } from "./SchemaStep";
 import { DesignStep } from "./DesignStep";
+import { TypeStep } from "./TypeStep";
 import { StepFrame } from "./StepFrame";
 
 export type LessonViewProps = {
@@ -108,7 +108,7 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
         {current === "learn" ? (
           <LearnStep problem={problem} />
         ) : current === "type" ? (
-          <TypingPane problem={problem} />
+          <TypeStep problem={problem} onComplete={complete} />
         ) : current === "recall" ? (
           <ConceptPane problem={problem} initialConceptId={initialConceptId} />
         ) : current === "schema" && problem.design ? (
