@@ -1,0 +1,97 @@
+{
+  "id": "q03-splitwise",
+  "n": 3,
+  "title": "Splitwise (expense sharing)",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Split an expense equally, with leftover cents distributed so shares always add up to the total",
+    "Split by exact amounts; reject amounts that do not add up",
+    "Split by percentage; reject percentages that do not total 100 and distribute rounding cents correctly",
+    "Record who paid and update pairwise balances, netting opposite debts against each other",
+    "Settle (partially or over-pay) a debt between two users",
+    "Report net balance per user, which always sums to zero",
+    "Simplify debts into a small set of transfers that settles everyone",
+    "Reject unknown users and non-positive amounts without recording anything",
+    "Stay consistent under concurrent expense creation"
+  ],
+  "notes": "SplitStrategy is a real Strategy: equal, exact and percent differ only in how shares are computed, and every strategy guarantees shares sum to the total (checked again in the Expense record). Money is long cents, never double. The ledger stores one direction per pair and nets on every write, so balanceBetween is O(1) and 'A owes B' and 'B owes A' can never coexist. DebtSimplifier works on net balances with two heaps (largest creditor against largest debtor); each transfer zeroes at least one person, giving at most n-1 payments. Thread safety: Splitwise methods are synchronized on one lock because an expense updates several cells that must change atomically; a per-group lock is the scaling unit in production.",
+  "tradeoffs": [
+    "Pairwise ledger keeps who-owes-whom (explainable) but simplification discards it; storing only net balances would be smaller but loses attribution",
+    "Greedy simplification is not provably minimum (that is NP-hard) but is simple, fast and at most n-1 transfers",
+    "Integer cents avoid float drift at the cost of an explicit rounding rule for each strategy",
+    "One lock per Splitwise instance is trivially correct; real systems shard by group so locks never span groups"
+  ],
+  "concepts": [
+    {
+      "id": "money-representation",
+      "title": "Representing money",
+      "question": "Why not use double for amounts, and how do you handle 100.00 split three ways?",
+      "notes": "Rounding policy must be explicit.",
+      "reference": "Use integer minor units (or BigDecimal). Floating point accumulates error. For a split that does not divide evenly, assign leftover cents deterministically (first N participants, or largest remainder) so shares sum exactly to the total."
+    },
+    {
+      "id": "strategy-split",
+      "title": "Strategy for split types",
+      "question": "Why is the split type a strategy and not a switch statement?",
+      "notes": "Open for extension (shares, by-item).",
+      "reference": "Each split type has its own validation and arithmetic. A SplitStrategy interface lets the service stay unchanged when adding a new type (by shares, by item) and keeps each rule unit-testable."
+    },
+    {
+      "id": "netting",
+      "title": "Netting pairwise debts",
+      "question": "What happens if A owes B 30 and then B owes A 50?",
+      "notes": "Single direction per pair.",
+      "reference": "Net them: reduce the opposite debt first, store only the remainder in the new direction. The result is A is owed 20 by B; balances stay O(pairs) and reads are O(1)."
+    },
+    {
+      "id": "simplify-debts",
+      "title": "Simplify debts",
+      "question": "How do you reduce a web of IOUs to few payments?",
+      "notes": "Work from net balances.",
+      "reference": "Compute each person's net position, then repeatedly match the biggest debtor with the biggest creditor via two heaps. Each step clears at least one person so there are at most n-1 transfers. Optimal minimum-transfer is NP-hard (subset partitioning)."
+    },
+    {
+      "id": "consistency",
+      "title": "Consistency of multi-cell updates",
+      "question": "Why is the lock coarse, and how would it scale?",
+      "notes": "An expense modifies several ledger cells.",
+      "reference": "Updates to several rows must be atomic or readers see a half-applied expense. A single lock is correct; scale by partitioning per group (each group has its own lock or DB transaction) since groups never interact."
+    }
+  ],
+  "thinkItThrough": {
+    "Three friends split 1.00 by percent 33.33, 33.33, 33.34. Where do the cents go?": [
+      "Floor each share",
+      "Hand out leftovers by largest fractional remainder",
+      "Invariant: shares sum to the total"
+    ],
+    "Alice owes Bob 30, Bob owes Carol 30, Carol owes Alice 30. What should simplification output?": [
+      "Net balances are all zero",
+      "No transfers required",
+      "Pairwise view hides the cycle, net view reveals it"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "percent-split",
+      "file": "PercentSplit.java",
+      "startLine": 6,
+      "endLine": 48,
+      "label": "Percent split with largest remainder"
+    },
+    {
+      "id": "ledger",
+      "file": "Splitwise.java",
+      "startLine": 27,
+      "endLine": 82,
+      "label": "Expense recording, settlement and netting"
+    },
+    {
+      "id": "simplifier",
+      "file": "DebtSimplifier.java",
+      "startLine": 9,
+      "endLine": 38,
+      "label": "Debt simplification"
+    }
+  ]
+}

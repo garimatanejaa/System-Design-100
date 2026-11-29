@@ -1,0 +1,95 @@
+{
+  "id": "q01-url-shortener",
+  "n": 1,
+  "title": "URL Shortener (bit.ly)",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Create a short code for a long http(s) URL and redirect the code back to it",
+    "Reject malformed or non-http(s) URLs",
+    "Support optional custom aliases; reject invalid or already-taken aliases",
+    "Support optional expiry; expired codes stop resolving and their alias can be reused",
+    "Count clicks per code",
+    "Delete a short URL",
+    "Generated codes are collision-free and short (base62), even with many app servers allocating concurrently"
+  ],
+  "notes": "Code generation is the core. A counter encoded in base62 never collides; each app server leases a block of ids so the hot path needs no coordination, and a bijective multiplicative scramble stops codes from being enumerable in order. The store exposes an atomic putIfAbsent so uniqueness (including custom aliases) is enforced by the database, not by check-then-insert. Expiry is checked lazily on read (plus delete), which keeps the redirect path one key lookup; a sweeper would reclaim unvisited codes. Thread safety: CounterCodeGenerator.next is synchronized on a per-node cursor, block leases are AtomicLong, the store is a ConcurrentHashMap, click counters are LongAdders. The Demo runs 8 threads over 8 nodes sharing one lease and store and asserts 4,000 unique codes.",
+  "tradeoffs": [
+    "Counter + scramble: no collisions and no retry loop, but needs a block allocator; hash + truncate is stateless yet needs collision checks and returns the same code for the same URL",
+    "Lazy expiry keeps reads cheap but leaves dead rows until swept; a TTL index in the store would remove them for free",
+    "Click counting here is in-memory per node; at scale it becomes an async event stream so the redirect path never waits on analytics",
+    "302 keeps every click visible to us (analytics, expiry) at the cost of more traffic than a cacheable 301"
+  ],
+  "concepts": [
+    {
+      "id": "code-generation",
+      "title": "Counter vs hash for short codes",
+      "question": "How do you generate short codes, and what are the trade-offs of counter versus hash?",
+      "notes": "62^7 is about 3.5 trillion, far more than the roughly 6B urls over 5 years.",
+      "reference": "A counter encoded in base62 is collision-free and as short as possible, but it is a coordination point and sequential codes are guessable. Mitigate with per-node id blocks and a bijective scramble. Hash+truncate is stateless but collides, so every insert needs check-and-retry."
+    },
+    {
+      "id": "atomic-uniqueness",
+      "title": "Atomic uniqueness",
+      "question": "How do you stop two requests claiming the same custom alias?",
+      "notes": "Check-then-insert is a race.",
+      "reference": "Push uniqueness into the store: a conditional put (putIfAbsent, unique key, DynamoDB condition expression). The loser gets false and reports 'alias taken'."
+    },
+    {
+      "id": "redirect-status",
+      "title": "301 versus 302",
+      "question": "Which redirect status do you return and why?",
+      "notes": "Tied to analytics and expiry requirements.",
+      "reference": "301 is cached by browsers so later clicks never reach you: no analytics, cannot change or expire the target. 302 sends every click to you. Choose 302 when clicks or expiry matter."
+    },
+    {
+      "id": "expiry-strategy",
+      "title": "Expiry",
+      "question": "How do you implement expiry without scanning the whole table?",
+      "notes": "Reads dominate writes.",
+      "reference": "Store expiresAt, compare on read (lazy), and delete when found expired. Add a TTL index or background sweeper for rows never read again. Reusing an expired alias means a claim must first clear the stale record."
+    },
+    {
+      "id": "scaling-reads",
+      "title": "Scaling reads",
+      "question": "The service is about 100x read-heavy. What do you do about it?",
+      "notes": "Roughly 4k to 12k reads/s, small dataset.",
+      "reference": "Cache code to url in Redis/CDN with LRU; the working set is small. Store is a key-value shard by code. Stateless app servers behind a load balancer, analytics via async queue."
+    }
+  ],
+  "thinkItThrough": {
+    "Two app servers both allocate codes at the same time. What guarantees they never hand out the same one?": [
+      "Disjoint id blocks per node",
+      "Bijection means distinct ids give distinct codes",
+      "Store putIfAbsent as the last line of defence"
+    ],
+    "A user asks for alias 'sale' that expired yesterday. Walk through what happens.": [
+      "The old record still occupies the key",
+      "Claim clears expired records before putIfAbsent",
+      "Race: two claimants, only one putIfAbsent wins"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "base62",
+      "file": "Base62.java",
+      "startLine": 3,
+      "endLine": 37,
+      "label": "Base62 codec"
+    },
+    {
+      "id": "code-generator",
+      "file": "CounterCodeGenerator.java",
+      "startLine": 5,
+      "endLine": 51,
+      "label": "Block-leased counter generator"
+    },
+    {
+      "id": "shorten",
+      "file": "UrlShortener.java",
+      "startLine": 30,
+      "endLine": 61,
+      "label": "shorten and resolve"
+    }
+  ]
+}
