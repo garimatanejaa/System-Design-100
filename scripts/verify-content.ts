@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, existsSync } from "node
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { validateMeta } from "./lib/snippets";
 
 const run = promisify(execFile);
 
@@ -18,6 +19,24 @@ const FORBIDDEN = [/\bTODO\b/, /\bFIXME\b/, /UnsupportedOperationException\(\s*"
 function errText(e: unknown): string {
   const x = e as { stderr?: string; stdout?: string; message?: string };
   return (x.stderr || x.stdout || x.message || String(e)).trim();
+}
+
+function checkMeta(dir: string, files: string[]): string[] {
+  const metaPath = join(dir, "meta.json");
+  if (!existsSync(metaPath)) return [`missing ${metaPath}`];
+  let meta: unknown;
+  try {
+    meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  } catch (e) {
+    return [`meta.json is not valid JSON: ${errText(e)}`];
+  }
+  const fileLines: Record<string, number> = {};
+  for (const f of files) {
+    const n = readFileSync(f, "utf8").split("\n");
+    if (n[n.length - 1] === "") n.pop();
+    fileLines[basename(f)] = n.length;
+  }
+  return validateMeta(meta, fileLines).map((p) => `meta.json: ${p}`);
 }
 
 export async function verifyQuestion(dir: string): Promise<VerifyResult> {
@@ -64,6 +83,7 @@ export async function verifyQuestion(dir: string): Promise<VerifyResult> {
     } catch (e) {
       errors.push(`java ${pkg}.Demo failed:\n${errText(e)}`);
     }
+    if (errors.length === 0) errors.push(...checkMeta(abs, files));
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
