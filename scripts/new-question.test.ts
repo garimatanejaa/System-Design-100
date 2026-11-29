@@ -38,10 +38,18 @@ describe("scaffoldQuestion", () => {
     expect(() => scaffoldQuestion(4, "cache", root)).toThrow(/exists/);
   });
 
+  it("scaffolds q100 with package archetype.q100", () => {
+    const root = tmpRoot();
+    const dir = scaffoldQuestion(100, "x", root);
+    expect(dir).toBe(join(root, "q100-x"));
+    expect(readFileSync(join(dir, "src", "Demo.java"), "utf8")).toContain("package archetype.q100;");
+  });
+
   it("rejects bad numbers and empty slugs", () => {
     const root = tmpRoot();
     expect(() => scaffoldQuestion(-1, "x", root)).toThrow();
-    expect(() => scaffoldQuestion(100, "x", root)).toThrow();
+    expect(() => scaffoldQuestion(1.5, "x", root)).toThrow();
+    expect(() => scaffoldQuestion(1000, "x", root)).toThrow();
     expect(() => scaffoldQuestion(5, "!!!", root)).toThrow();
   });
 });

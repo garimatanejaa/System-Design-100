@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -54,7 +54,7 @@ function metaSkeleton(id: string, n: number): string {
 
 /** Creates <contentRoot>/qNN-slug/{src/Demo.java,meta.json}. Returns the new directory. */
 export function scaffoldQuestion(n: number, slugRaw: string, contentRoot = "content"): string {
-  if (!Number.isInteger(n) || n < 0 || n > 99) throw new Error(`question number must be an integer 0-99, got ${n}`);
+  if (!Number.isInteger(n) || n < 0 || n > 999) throw new Error(`question number must be an integer 0-999, got ${n}`);
   const slug = slugify(slugRaw);
   if (!slug) throw new Error(`slug "${slugRaw}" has no usable characters`);
   const nn = String(n).padStart(2, "0");
@@ -75,7 +75,7 @@ function main() {
   }
   try {
     const dir = scaffoldQuestion(Number(nArg), slug, process.env.CONTENT_ROOT ?? "content");
-    console.log(`created ${dir}\nreplace the ${PLACEHOLDER_MARKER} placeholder in src/Demo.java, then: npm run verify -- q${String(Number(nArg)).padStart(2, "0")}`);
+    console.log(`created ${dir}\nreplace the ${PLACEHOLDER_MARKER} placeholder in src/Demo.java, then: npm run verify -- ${basename(dir).split("-")[0]}`);
   } catch (e) {
     console.error((e as Error).message);
     process.exit(1);
