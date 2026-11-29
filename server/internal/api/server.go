@@ -49,6 +49,7 @@ func New(cfg Config, st *store.Store) http.Handler {
 	h = s.cors(h)
 	h = logRequests(h)
 	h = recoverer(h)
+	h = nosniff(h)
 	return h
 }
 

@@ -66,6 +66,8 @@ func (s *server) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// get serves any stored question by id, hidden ones included: hidden only
+// affects the list endpoint.
 func (s *server) get(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !idRe.MatchString(id) {
@@ -95,7 +97,7 @@ func (s *server) css(w http.ResponseWriter, r *http.Request) {
 func (s *server) admin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		tok, ok := bearerToken(r.Header.Get("Authorization"))
 		// Hash both sides so the compare is constant-time regardless of length.
 		if !ok || !tokenEqual(tok, s.cfg.AdminToken) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
@@ -182,4 +184,14 @@ func (s *server) del(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+// bearerToken parses "Bearer <token>" with a case-insensitive scheme and
+// tolerant of repeated spaces. Anything else fails closed.
+func bearerToken(h string) (string, bool) {
+	f := strings.Fields(h)
+	if len(f) != 2 || !strings.EqualFold(f[0], "Bearer") {
+		return "", false
+	}
+	return f[1], true
 }

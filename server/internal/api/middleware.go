@@ -30,6 +30,14 @@ func (r *recorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
+// nosniff sets X-Content-Type-Options on every response.
+func nosniff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // recoverer turns panics into a 500 JSON response.
 func recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +120,7 @@ func (b *bufWriter) Write(p []byte) (int, error) {
 // etag adds a strong sha256 ETag to 200 GET responses and answers 304 on a match.
 func etag(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -136,7 +144,9 @@ func etag(next http.Handler) http.Handler {
 			}
 		}
 		w.WriteHeader(status)
-		w.Write(bw.buf.Bytes())
+		if r.Method != http.MethodHead {
+			w.Write(bw.buf.Bytes())
+		}
 	})
 }
 
