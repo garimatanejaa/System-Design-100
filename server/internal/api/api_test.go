@@ -583,3 +583,86 @@ func TestHiddenReadableByID(t *testing.T) {
 		t.Errorf("%d", r.Code)
 	}
 }
+
+func goldenConcepts(t *testing.T, includeHidden bool) []any {
+	t.Helper()
+	out := []any{}
+	for _, w := range golden(t, "problems.json") {
+		p := w.(map[string]any)
+		if !includeHidden && p["id"] == "q00-sample" {
+			continue
+		}
+		for _, c := range p["concepts"].([]any) {
+			row := map[string]any{"problemId": p["id"], "problemTitle": p["title"], "problemN": p["n"]}
+			for k, v := range c.(map[string]any) {
+				row[k] = v
+			}
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func TestConceptsMatchGolden(t *testing.T) {
+	h, _ := setup(t)
+	for _, c := range []struct {
+		path   string
+		hidden bool
+	}{{"/api/concepts", false}, {"/api/concepts?hidden=1", true}} {
+		r := do(h, "GET", c.path, nil, nil)
+		if r.Code != 200 {
+			t.Fatalf("%s: %d", c.path, r.Code)
+		}
+		got := decode(t, r.Body.Bytes()).([]any)
+		want := goldenConcepts(t, c.hidden)
+		if len(want) == 0 || len(got) != len(want) {
+			t.Fatalf("%s: got %d want %d", c.path, len(got), len(want))
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s differs from golden concepts", c.path)
+		}
+	}
+	pub, all := goldenConcepts(t, false), goldenConcepts(t, true)
+	if len(all) == len(pub) {
+		t.Log("note: hidden question has no concepts; exclusion is not observable on real content")
+	}
+}
+
+func TestConceptsHiddenExcludedByDefault(t *testing.T) {
+	st := newStore(t, false)
+	ctx := context.Background()
+	mk := func(id string, n int, hidden bool) store.Question {
+		return store.Question{ID: id, N: n, Title: id, Category: "c", Hidden: hidden,
+			Concepts: []store.Concept{{ID: "b", Title: "B", Question: "q", Notes: "n", Reference: "r"}, {ID: "a", Title: "A", Question: "q", Notes: "n", Reference: "r", ReadFirst: "/x"}}}
+	}
+	for _, q := range []store.Question{mk("q02-two", 2, false), mk("q00-hid", 0, true), mk("q01-one", 1, false)} {
+		if err := st.PutQuestion(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := api(st, Config{})
+	var ids []string
+	for _, x := range decode(t, do(h, "GET", "/api/concepts", nil, nil).Body.Bytes()).([]any) {
+		m := x.(map[string]any)
+		ids = append(ids, m["problemId"].(string)+"/"+m["id"].(string))
+	}
+	if want := "q01-one/b q01-one/a q02-two/b q02-two/a"; strings.Join(ids, " ") != want {
+		t.Errorf("got %v want %s", ids, want)
+	}
+	if n := len(decode(t, do(h, "GET", "/api/concepts?hidden=1", nil, nil).Body.Bytes()).([]any)); n != 6 {
+		t.Errorf("hidden=1: %d", n)
+	}
+}
+
+func TestConceptsHeaders(t *testing.T) {
+	h, _ := setup(t)
+	r := do(h, "GET", "/api/concepts", nil, map[string]string{"Origin": origin})
+	tag := r.Header().Get("ETag")
+	if r.Code != 200 || !strings.HasPrefix(tag, `"`) || r.Header().Get("Cache-Control") != "public, max-age=60" ||
+		r.Header().Get("Access-Control-Allow-Origin") != origin || r.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("%d %v", r.Code, r.Header())
+	}
+	if r2 := do(h, "GET", "/api/concepts", nil, map[string]string{"If-None-Match": tag}); r2.Code != 304 || r2.Body.Len() != 0 {
+		t.Errorf("want 304 got %d", r2.Code)
+	}
+}

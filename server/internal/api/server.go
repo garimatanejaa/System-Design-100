@@ -35,6 +35,7 @@ func New(cfg Config, st *store.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/questions", s.list)
+	mux.HandleFunc("GET /api/concepts", s.concepts)
 	mux.HandleFunc("GET /api/questions/{id}", s.get)
 	mux.HandleFunc("GET /api/highlight.css", s.css)
 	if cfg.AdminToken != "" {

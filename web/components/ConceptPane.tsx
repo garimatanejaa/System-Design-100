@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { loadProblems, type Problem } from "../lib/data";
+import { fetchConcepts } from "../lib/api";
+import type { ConceptRef, Problem } from "../lib/data";
 import { questionHref } from "../lib/links";
 import { addHistory } from "../lib/storage";
 import { Button } from "./ui/Button";
@@ -36,14 +37,14 @@ function ReadFirst({ href }: { href: string }) {
 
 function Browse({ current, onSelect }: { current: Problem; onSelect: (conceptId: string) => void }) {
   const [query, setQuery] = useState("");
-  const [all, setAll] = useState<Problem[] | null>(null);
+  const [all, setAll] = useState<ConceptRef[] | null>(null);
   const [failed, setFailed] = useState(false);
   const q = query.trim().toLowerCase();
 
   useEffect(() => {
     if (!q || all || failed) return;
     let live = true;
-    loadProblems().then((ps) => live && setAll(ps)).catch(() => live && setFailed(true));
+    fetchConcepts().then((ps) => live && setAll(ps)).catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
@@ -51,11 +52,7 @@ function Browse({ current, onSelect }: { current: Problem; onSelect: (conceptId:
 
   const results = useMemo(() => {
     if (!q || !all) return [];
-    return all.flatMap((p) =>
-      p.concepts
-        .filter((c) => c.title.toLowerCase().includes(q) || c.question.toLowerCase().includes(q))
-        .map((c) => ({ p, c })),
-    );
+    return all.filter((c) => c.title.toLowerCase().includes(q) || c.question.toLowerCase().includes(q));
   }, [q, all]);
 
   return (
@@ -71,14 +68,14 @@ function Browse({ current, onSelect }: { current: Problem; onSelect: (conceptId:
       {q && failed && <p className="mt-2 text-sm">Could not load concepts.</p>}
       {q && !failed && all && results.length === 0 && <p className="mt-2 text-sm">No concepts match.</p>}
       <ul className="mt-2 space-y-1">
-        {results.map(({ p, c }) => (
-          <li key={`${p.id}/${c.id}`} className="text-sm">
-            {p.id === current.id ? (
+        {results.map((c) => (
+          <li key={`${c.problemId}/${c.id}`} className="text-sm">
+            {c.problemId === current.id ? (
               <button type="button" className="underline" onClick={() => onSelect(c.id)}>{c.title}</button>
             ) : (
-              <Link href={questionHref(p.id, c.id)} className="underline">{c.title}</Link>
+              <Link href={questionHref(c.problemId, c.id)} className="underline">{c.title}</Link>
             )}
-            <span className="ml-2 text-xs text-[var(--muted)]">{p.title}</span>
+            <span className="ml-2 text-xs text-[var(--muted)]">{c.problemTitle}</span>
           </li>
         ))}
       </ul>
