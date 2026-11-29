@@ -23,11 +23,12 @@ jobs:
           java-version: "17"
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      # verify first: it prints PASS/FAIL per question, so a broken Java solution is named directly
       - run: npm run verify
+      - run: npm test
       - run: npm run build:content
       - uses: actions/configure-pages@v5
       - name: Build web
