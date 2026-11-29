@@ -25,21 +25,22 @@ type snippetRef struct {
 
 // metaOut is meta.json in the key order the original content folders used.
 type metaOut struct {
-	ID              string          `json:"id"`
-	N               int             `json:"n"`
-	Tagline         string          `json:"tagline,omitempty"`
-	Level           string          `json:"level,omitempty"`
-	Track           string          `json:"track,omitempty"`
-	Title           string          `json:"title"`
-	Category        string          `json:"category"`
-	PlaybookSection string          `json:"playbookSection"`
-	Requirements    json.RawMessage `json:"requirements"`
-	Notes           string          `json:"notes"`
-	Tradeoffs       json.RawMessage `json:"tradeoffs"`
-	Concepts        any             `json:"concepts"`
-	ThinkItThrough  any             `json:"thinkItThrough"`
-	Design          json.RawMessage `json:"design,omitempty"`
-	Snippets        []snippetRef    `json:"snippets"`
+	ID              string           `json:"id"`
+	N               int              `json:"n"`
+	Tagline         string           `json:"tagline,omitempty"`
+	Level           string           `json:"level,omitempty"`
+	Track           string           `json:"track,omitempty"`
+	Title           string           `json:"title"`
+	Category        string           `json:"category"`
+	PlaybookSection string           `json:"playbookSection"`
+	Requirements    json.RawMessage  `json:"requirements"`
+	Notes           string           `json:"notes"`
+	Tradeoffs       json.RawMessage  `json:"tradeoffs"`
+	Concepts        any              `json:"concepts"`
+	ThinkItThrough  any              `json:"thinkItThrough"`
+	Design          json.RawMessage  `json:"design,omitempty"`
+	Snippets        []snippetRef     `json:"snippets"`
+	JavaFiles       []store.JavaFile `json:"javaFiles,omitempty"`
 }
 
 func marshalMeta(m metaOut) ([]byte, error) {
@@ -51,6 +52,35 @@ func marshalMeta(m metaOut) ([]byte, error) {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// buildMeta maps a stored question onto the editable meta.json shape (no javaFiles).
+func buildMeta(q store.Question) metaOut {
+	concepts := q.Concepts
+	if concepts == nil {
+		concepts = []store.Concept{}
+	}
+	m := metaOut{
+		ID: q.ID, N: q.N, Tagline: q.Tagline, Level: q.Level, Track: q.Track, Title: q.Title, Category: q.Category,
+		PlaybookSection: q.PlaybookSection, Requirements: orArray(q.Requirements), Notes: q.Notes,
+		Tradeoffs: orArray(q.Tradeoffs), Concepts: concepts, ThinkItThrough: ThinkJSON(q.Think),
+		Snippets: make([]snippetRef, 0, len(q.Snippets)),
+	}
+	if hasDesign(q) {
+		m.Design = bytes.TrimSpace(q.Design)
+	}
+	for _, s := range q.Snippets {
+		m.Snippets = append(m.Snippets, snippetRef{ID: s.ID, File: s.File, StartLine: s.StartLine, EndLine: s.EndLine, Label: s.Label})
+	}
+	return m
+}
+
+// EditableJSON renders q as the JSON the admin PUT accepts: meta.json plus
+// javaFiles. It shares buildMeta with PullQuestion, so GET -> PUT round-trips.
+func EditableJSON(q store.Question) ([]byte, error) {
+	m := buildMeta(q)
+	m.JavaFiles = append([]store.JavaFile{}, q.JavaFiles...)
+	return marshalMeta(m)
 }
 
 // PullQuestion writes the question as <dir>/<id>/{meta.json,src/*.java}. The id
@@ -81,22 +111,7 @@ func PullQuestion(q store.Question, dir string, force bool) (string, error) {
 	if err := os.MkdirAll(filepath.Join(target, "src"), 0o755); err != nil {
 		return "", err
 	}
-	concepts := q.Concepts
-	if concepts == nil {
-		concepts = []store.Concept{}
-	}
-	m := metaOut{
-		ID: q.ID, N: q.N, Tagline: q.Tagline, Level: q.Level, Track: q.Track, Title: q.Title, Category: q.Category,
-		PlaybookSection: q.PlaybookSection, Requirements: orArray(q.Requirements), Notes: q.Notes,
-		Tradeoffs: orArray(q.Tradeoffs), Concepts: concepts, ThinkItThrough: ThinkJSON(q.Think),
-		Snippets: make([]snippetRef, 0, len(q.Snippets)),
-	}
-	if hasDesign(q) {
-		m.Design = bytes.TrimSpace(q.Design)
-	}
-	for _, s := range q.Snippets {
-		m.Snippets = append(m.Snippets, snippetRef{ID: s.ID, File: s.File, StartLine: s.StartLine, EndLine: s.EndLine, Label: s.Label})
-	}
+	m := buildMeta(q)
 	mb, err := marshalMeta(m)
 	if err != nil {
 		return "", err

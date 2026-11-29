@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -20,6 +19,9 @@ const cliUsage = `usage:
   archetypectl verify <db> [id...]
   archetypectl pull [--force] <db> <id> <dir>
   archetypectl push <db> <dir>
+  archetypectl pull [--force] --remote [<url>] <id> <dir>   (needs ADMIN_TOKEN; url defaults to ARCHETYPE_URL)
+  archetypectl push --remote [<url>] <dir>
+  archetypectl check <dir>
   archetypectl new <n> <slug> <dir>
   archetypectl export-sql <db> <file>
   archetypectl seed <db> <file>
@@ -32,13 +34,28 @@ var errUsage = errors.New(cliUsage)
 // parseArgs splits args into positionals and the allowed boolean flags,
 // accepting flags in any position. A bare "--" makes the rest positional.
 func parseArgs(args []string, allowed ...string) (pos []string, flags map[string]bool, err error) {
+	pos, flags, _, err = parseArgsV(args, nil, allowed...)
+	return
+}
+
+// parseArgsV is parseArgs plus value flags. A value flag takes "--name=value",
+// or "--name <value>" when the next argument looks like a URL (contains
+// "://"); otherwise it is present with an empty value (the caller then falls
+// back to the environment).
+func parseArgsV(args []string, valueFlags []string, allowed ...string) (pos []string, flags map[string]bool, vals map[string]string, err error) {
 	flags = map[string]bool{}
+	vals = map[string]string{}
+	isVal := map[string]bool{}
+	for _, v := range valueFlags {
+		isVal[v] = true
+	}
 	ok := map[string]bool{}
 	for _, a := range allowed {
 		ok[a] = true
 	}
 	rest := false
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch {
 		case rest || a == "-" || !strings.HasPrefix(a, "-"):
 			pos = append(pos, a)
@@ -46,13 +63,26 @@ func parseArgs(args []string, allowed ...string) (pos []string, flags map[string
 			rest = true
 		default:
 			name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
-			if !ok[name] {
-				return nil, nil, fmt.Errorf("unknown flag %s\n%s", a, cliUsage)
+			val, hasEq := "", false
+			if k := strings.IndexByte(name, '='); k >= 0 {
+				name, val, hasEq = name[:k], name[k+1:], true
 			}
-			flags[name] = true
+			switch {
+			case isVal[name]:
+				if !hasEq && i+1 < len(args) && strings.Contains(args[i+1], "://") {
+					i++
+					val = args[i]
+				}
+				vals[name] = val
+				flags[name] = true
+			case ok[name] && !hasEq:
+				flags[name] = true
+			default:
+				return nil, nil, nil, fmt.Errorf("unknown flag %s\n%s", a, cliUsage)
+			}
 		}
 	}
-	return pos, flags, nil
+	return pos, flags, vals, nil
 }
 
 // RunCLI implements the archetypectl subcommands; main only forwards os.Args.
@@ -103,7 +133,13 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return withStore(pos[0], func(st *store.Store) error { return cliVerify(ctx, st, pos[1:], out) })
 	case "pull":
-		pos, flags, err := parseArgs(rest, "force")
+		pos, flags, vals, err := parseArgsV(rest, []string{"remote"}, "force")
+		if err == nil && flags["remote"] {
+			if len(pos) != 2 {
+				return errUsage
+			}
+			return remotePull(ctx, vals["remote"], pos[0], pos[1], flags["force"], out)
+		}
 		if err != nil || len(pos) != 3 {
 			return orUsage(err)
 		}
@@ -123,7 +159,13 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) error {
 			return nil
 		})
 	case "push":
-		pos, _, err := parseArgs(rest)
+		pos, flags, vals, err := parseArgsV(rest, []string{"remote"})
+		if err == nil && flags["remote"] {
+			if len(pos) != 1 {
+				return errUsage
+			}
+			return remotePush(ctx, vals["remote"], pos[0], out)
+		}
 		if err != nil || len(pos) != 2 {
 			return orUsage(err)
 		}
@@ -139,6 +181,12 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) error {
 			fmt.Fprintf(out, "pushed %s (%d snippet(s))\n", q.ID, len(q.Snippets))
 			return nil
 		})
+	case "check":
+		pos, _, err := parseArgs(rest)
+		if err != nil || len(pos) != 1 {
+			return orUsage(err)
+		}
+		return cliCheck(pos[0], out)
 	case "new":
 		pos, _, err := parseArgs(rest)
 		if err != nil || len(pos) != 3 {
@@ -152,8 +200,8 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "created %s\nreplace the %s placeholder in src/Demo.java and fill meta.json, then: archetypectl push <db> %s && archetypectl verify <db> %s\n",
-			dir, scaffoldPlaceholderMarker, dir, filepath.Base(dir))
+		fmt.Fprintf(out, "created %s\nreplace the %s placeholder in src/Demo.java and fill meta.json, then: archetypectl check %s && archetypectl push --remote <url> %s\n",
+			dir, scaffoldPlaceholderMarker, dir, dir)
 		return nil
 	case "export-sql":
 		pos, _, err := parseArgs(rest)
