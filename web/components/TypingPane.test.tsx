@@ -151,10 +151,17 @@ describe("TypingPane extras", () => {
 
 describe("buildGhost with real Shiki output", () => {
   it("keeps one span per char aligned with code", async () => {
-    const { readFileSync } = await import("node:fs");
     const { buildGhost } = await import("./TypingPane");
-    const ps = JSON.parse(readFileSync("web/public/data/problems.json", "utf8")) as Problem[];
-    const s = ps[0].snippets[0];
+    // Static fixture shaped like Shiki's dual-theme output (Shiki cannot load its WASM under jsdom, and the
+    // generated problems.json is gitignored). Includes entity-escaped < > & and a tab, as real output does.
+    const code = 'int f(int x) {\n\treturn x < 3 && x > 1 ? 1 : 0;\n}';
+    const tok = (t: string) => `<span style="--shiki-light:#8839ef;--shiki-dark:#cba6f7">${t}</span>`;
+    const html =
+      '<pre class="shiki shiki-themes catppuccin-latte catppuccin-mocha" style="--shiki-light-bg:#eff1f5;--shiki-dark-bg:#1e1e2e" tabindex="0"><code>' +
+      `<span class="line">${tok("int")}<span> f(</span>${tok("int")}<span> x) {</span></span>\n` +
+      `<span class="line"><span>\t</span>${tok("return")}<span> x </span><span>&#x3C;</span><span> 3 &#x26;&#x26; x </span><span>></span><span> 1 ? 1 : 0;</span></span>\n` +
+      '<span class="line"><span>}</span></span></code></pre>';
+    const s = { code, html };
     const doc = new DOMParser().parseFromString(buildGhost(s.code, s.html), "text/html");
     const spans = [...doc.querySelectorAll("span[data-s]")];
     expect(spans.map((x) => x.textContent).join("")).toBe(s.code);
