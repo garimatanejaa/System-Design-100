@@ -7,8 +7,8 @@ import { isFixture, type Problem } from "../lib/data";
 
 type State =
   | { status: "loading" }
-  | { status: "error" }
-  | { status: "ready"; problem: Problem | null; next: { id: string; title: string } | null };
+  | { status: "error"; id: string }
+  | { status: "ready"; id: string; problem: Problem | null; next: { id: string; title: string } | null };
 
 export function NotFound() {
   return (
@@ -68,9 +68,9 @@ export function ProblemView({ id, conceptId }: { id: string | null; conceptId: s
               })
               .catch(() => null)
           : null;
-        if (live) setState({ status: "ready", problem, next });
+        if (live) setState({ status: "ready", id, problem, next });
       } catch {
-        if (live) setState({ status: "error" });
+        if (live) setState({ status: "error", id });
       }
     })();
     return () => {
@@ -79,7 +79,8 @@ export function ProblemView({ id, conceptId }: { id: string | null; conceptId: s
   }, [id, attempt]);
 
   if (!id) return <NotFound />;
-  if (state.status === "loading") return <LessonSkeleton />;
+  // A result for a previous id must never render for the current one.
+  if (state.status === "loading" || state.id !== id) return <LessonSkeleton />;
   if (state.status === "error") return <LoadError what="this problem" onRetry={retry} />;
   if (!state.problem) return <NotFound />;
   return (

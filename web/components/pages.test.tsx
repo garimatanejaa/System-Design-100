@@ -95,6 +95,22 @@ describe("/q/ page", () => {
   });
 });
 
+describe("/q/ id change", () => {
+  it("shows the skeleton, not the old problem, after the id changes", async () => {
+    let release: (r: Response) => void = () => {};
+    route((u) => (u.endsWith("/q02-b") ? new Promise<Response>((r) => (release = r)) as unknown as Response : standard(u)));
+    search = "id=q01-a";
+    const { rerender } = render(<QPage />);
+    expect(await screen.findByText("Alpha Lesson")).toBeTruthy();
+    search = "id=q02-b";
+    rerender(<QPage />);
+    expect(screen.queryByText("Alpha Lesson")).toBeNull();
+    expect(screen.getByLabelText("Loading problem")).toBeTruthy();
+    release(json({ ...problem, id: "q02-b", title: "Beta Lesson" }));
+    expect(await screen.findByText("Beta Lesson")).toBeTruthy();
+  });
+});
+
 describe("home page", () => {
   it("shows a skeleton, then the list with /q/?id= links", async () => {
     route(standard);
