@@ -1,4 +1,4 @@
-import type { IndexEntry, Problem } from "../../scripts/build-content";
+import type { IndexEntry, Problem } from "./types";
 import type { ConceptRef } from "./data";
 
 export const API_TIMEOUT_MS = 10_000;

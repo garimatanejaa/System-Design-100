@@ -1,4 +1,4 @@
-import type { ArchEdge, ArchNode } from "../../scripts/lib/schema";
+import type { ArchEdge, ArchNode } from "./types";
 
 /** Minimum node width and the fixed node height (label line + kind line). */
 export const NODE_W = 120;

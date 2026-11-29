@@ -1,6 +1,6 @@
-import type { Problem, IndexEntry } from "../../scripts/build-content";
+import type { Problem, IndexEntry } from "./types";
 
-import type { Design, DesignTable, DesignColumn, DesignRelation, DesignEnum, DesignPattern, ArchNode, ArchEdge, ArchFlow, ArchFlowStep, NodeKind } from "../../scripts/lib/schema";
+import type { Design, DesignTable, DesignColumn, DesignRelation, DesignEnum, DesignPattern, ArchNode, ArchEdge, ArchFlow, ArchFlowStep, NodeKind } from "./types";
 
 import { fetchIndex } from "./api";
 

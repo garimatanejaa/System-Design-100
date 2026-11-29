@@ -1,8 +1,8 @@
 # Archetype
 
 Static practice site for system-design questions, with verified Java solutions.
-Content lives in `content/` (see `content/README.md` for the authoring contract); the site is a
-Next.js static export in `web/`.
+Questions are served by the Go API in `server/` (see `server/README.md` for the authoring guide);
+the site is a Next.js static export in `web/`.
 
 ## What you'll see
 
@@ -17,17 +17,14 @@ Questions without a `design` block in their `meta.json` simply skip Schema and D
 
 ```
 npm ci                              # install
-npm test                            # unit tests
-npm run verify [-- q03]             # compile + run + validate questions
-npm run new-question -- 3 splitwise # scaffold content/q03-splitwise/ (fails verify until filled)
-npm run build:content               # generate web data from content/
-npm run build -w web                # static export to web/out
-npm run build                       # build:content then web
+npm test                            # web unit tests
+npm run build -w web                # static export to web/out (needs NEXT_PUBLIC_API_URL)
+cd server && go test ./...          # API and authoring tests
 ```
 
 ## Deploying to GitHub Pages
 
-`.github/workflows/pages.yml` runs on push to `main` (or manually): tests, verifies, builds,
+`.github/workflows/pages.yml` runs on push to `main` (or manually): server tests and seed verification, web tests, build,
 and deploys `web/out`.
 
 - **One-time setup:** the repo owner enables Pages with source **GitHub Actions**
