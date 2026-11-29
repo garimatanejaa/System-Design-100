@@ -1,15 +1,19 @@
 "use client";
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { DesignPattern } from "../../lib/data";
 import "./design.css";
 
 function Card({ p, id }: { p: DesignPattern; id: string }) {
   const [flipped, setFlipped] = useState(false);
   const toggle = () => setFlipped((f) => !f);
-  // Enter and Space toggle on keydown and suppress the synthesized click so it never double-toggles.
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
-  };
+  const frontRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const first = useRef(true);
+  // Move focus with the flip so it never drops to body when a face becomes inert.
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    (flipped ? backRef : frontRef).current?.focus();
+  }, [flipped]);
   const regionId = `${id}-back`;
   return (
     <li className="flip-card" data-flipped={flipped}>
@@ -17,9 +21,9 @@ function Card({ p, id }: { p: DesignPattern; id: string }) {
         <button
           type="button"
           aria-expanded={flipped}
-          aria-controls={regionId}
+          aria-controls={flipped ? regionId : undefined}
           onClick={toggle}
-          onKeyDown={onKeyDown}
+          ref={frontRef}
           inert={flipped}
           className="flip-face flex flex-col gap-2 rounded-2xl border-2 border-[var(--ctp-surface1)] bg-[var(--pd-card)] p-4 text-left"
         >
@@ -40,7 +44,7 @@ function Card({ p, id }: { p: DesignPattern; id: string }) {
           {p.alternative ? (
             <span className="text-sm"><strong className="text-[var(--pd-orange-text)]">Rejected: </strong>{p.alternative}</span>
           ) : null}
-          <button type="button" onClick={toggle} className="mt-1 w-fit rounded-lg border-2 border-[var(--ctp-surface1)] px-3 py-1 text-sm font-bold">
+          <button type="button" ref={backRef} onClick={toggle} className="mt-1 w-fit rounded-lg border-2 border-[var(--ctp-surface1)] px-3 py-1 text-sm font-bold">
             Back to {p.name}
           </button>
         </div>
