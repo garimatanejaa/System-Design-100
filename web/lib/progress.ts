@@ -49,22 +49,24 @@ export function isFinished(q: QuestionProgress | undefined, steps: StepId[]): bo
   return steps.every((s) => q.done.includes(s)) && q.skipped.length === 0;
 }
 
-const ALL: StepId[] = ["learn", "schema", "design", "type", "recall"];
-
-export function markStepDone(qid: string, step: StepId): { newlyDone: boolean; questionFinished: boolean } {
+/**
+ * markStepDone(qid, step, steps): `steps` is the question's full step list (stepsFor(problem)).
+ * questionFinished is true only on the transition not-finished -> finished.
+ */
+export function markStepDone(
+  qid: string,
+  step: StepId,
+  steps: StepId[],
+): { newlyDone: boolean; questionFinished: boolean } {
   const all = readProgress();
   const q = all[qid] ?? empty();
+  const wasFinished = isFinished(q, steps);
   const newlyDone = !q.done.includes(step);
   if (newlyDone) q.done = [...q.done, step];
   q.skipped = q.skipped.filter((s) => s !== step);
   all[qid] = q;
   storage.set(PROGRESS_KEY, all);
-  // Finished means every step of this question is done; with no step list available here,
-  // infer: the design steps count only if they appear in done/skipped history.
-  const steps = ALL.filter(
-    (s) => s === "learn" || s === "type" || s === "recall" || q.done.includes(s) || q.skipped.includes(s),
-  );
-  return { newlyDone, questionFinished: newlyDone && isFinished(q, steps) };
+  return { newlyDone, questionFinished: !wasFinished && isFinished(q, steps) };
 }
 
 export function skipStep(qid: string, step: StepId): void {
@@ -92,13 +94,15 @@ export function readXp(): number {
 }
 
 export function addXp(n: number): number {
+  if (!Number.isFinite(n) || n <= 0) return readXp();
   const next = readXp() + n;
   storage.set(XP_KEY, next);
   return next;
 }
 
 export function xpForSnippet(accuracy: number, isNewBest: boolean): number {
-  return 10 + Math.round(accuracy / 10) + (isNewBest ? 5 : 0);
+  const a = Number.isFinite(accuracy) ? Math.min(100, Math.max(0, accuracy)) : 0;
+  return 10 + Math.round(a / 10) + (isNewBest ? 5 : 0);
 }
 
 export function readStreak(): { count: number; last: string | null } {
