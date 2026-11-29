@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, PartyPopper, Sparkles, Zap } from "lucide-react";
 import { useState } from "react";
 import type { Problem } from "../../lib/data";
+import { questionHref } from "../../lib/links";
 import {
   XP_QUESTION, XP_STEP, addXp, isFinished, markStepDone, questionFraction, readProgress, readXp,
   readStreak, skipStep, stepState, touchStreak, stepsFor, type QuestionProgress, type StepId,
@@ -117,7 +118,7 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
             <p className="complete-title">Question complete! +{XP_QUESTION} XP</p>
             <p className="complete-links">
               <Link href="/">All problems</Link>
-              {next ? <Link href={`/q/${next.id}/`}>Next: {next.title}</Link> : null}
+              {next ? <Link href={questionHref(next.id)}>Next: {next.title}</Link> : null}
             </p>
           </div>
         </div>

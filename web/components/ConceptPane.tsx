@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { loadProblems, type Problem } from "../lib/data";
+import { questionHref } from "../lib/links";
 import { addHistory } from "../lib/storage";
 import { Button } from "./ui/Button";
 
@@ -75,7 +76,7 @@ function Browse({ current, onSelect }: { current: Problem; onSelect: (conceptId:
             {p.id === current.id ? (
               <button type="button" className="underline" onClick={() => onSelect(c.id)}>{c.title}</button>
             ) : (
-              <Link href={`/q/${p.id}/?c=${encodeURIComponent(c.id)}`} className="underline">{c.title}</Link>
+              <Link href={questionHref(p.id, c.id)} className="underline">{c.title}</Link>
             )}
             <span className="ml-2 text-xs text-[var(--muted)]">{p.title}</span>
           </li>

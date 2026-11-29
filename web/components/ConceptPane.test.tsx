@@ -14,7 +14,7 @@ const all = [
   mk("q02-b", "Beta", [c("c3", "Consistent hashing")]),
 ];
 
-vi.mock("../lib/data", () => ({ loadProblems: () => Promise.resolve(all) }));
+vi.mock("../lib/data", () => ({ loadProblems: () => Promise.resolve(all), loadIndex: () => Promise.resolve(all) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...r}>{children}</a>
@@ -60,7 +60,7 @@ describe("ConceptPane", () => {
     render(<ConceptPane problem={all[0]} />);
     fireEvent.change(screen.getByLabelText("Browse concepts"), { target: { value: "hashing" } });
     const link = await waitFor(() => screen.getByText("Consistent hashing"));
-    expect(link.closest("a")?.getAttribute("href")).toBe("/q/q02-b/?c=c3");
+    expect(link.closest("a")?.getAttribute("href")).toBe("/q/?id=q02-b&c=c3");
     expect(screen.queryByText("Sharding")).toBeNull();
   });
 
