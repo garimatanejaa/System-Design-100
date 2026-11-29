@@ -46,3 +46,22 @@ describe("verifyQuestion", () => {
     expect(r.errors.join("\n")).toContain("boom");
   });
 });
+
+describe("verifyQuestion meta validation", () => {
+  it("fails when meta.json is missing", async () => {
+    const dir = makeQuestion({ "Demo.java": demo("") });
+    const r = await verifyQuestion(dir);
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("meta.json");
+  });
+  it("fails when a snippet range exceeds the file", async () => {
+    const dir = makeQuestion({ "Demo.java": demo("") });
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({
+      id: "q99-tmp", n: 99, title: "t", category: "c", playbookSection: "s", requirements: [], notes: "n", tradeoffs: [],
+      concepts: [], thinkItThrough: {}, snippets: [{ id: "x", file: "Demo.java", startLine: 1, endLine: 40, label: "l" }],
+    }));
+    const r = await verifyQuestion(dir);
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("beyond");
+  });
+});

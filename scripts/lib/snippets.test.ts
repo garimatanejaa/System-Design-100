@@ -1,0 +1,103 @@
+import { describe, it, expect } from "vitest";
+import { cutSnippet, autoSnippets, validateMeta } from "./snippets";
+
+const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line${i + 1}`).join("\n");
+const ref = (o: Partial<{ id: string; file: string; startLine: number; endLine: number; label: string }> = {}) => ({
+  id: "s1", file: "A.java", startLine: 1, endLine: 20, label: "A", ...o,
+});
+
+describe("cutSnippet", () => {
+  it("returns the exact inclusive range", () => {
+    const r = cutSnippet(numbered(10), ref({ startLine: 3, endLine: 5 }));
+    expect(r.code).toBe("line3\nline4\nline5");
+    expect(r.lines).toBe(3);
+  });
+  it("throws when out of range", () => {
+    expect(() => cutSnippet(numbered(10), ref({ startLine: 5, endLine: 11 }))).toThrow();
+    expect(() => cutSnippet(numbered(10), ref({ startLine: 0, endLine: 3 }))).toThrow();
+    expect(() => cutSnippet(numbered(10), ref({ startLine: 6, endLine: 5 }))).toThrow();
+  });
+});
+
+function method(name: string, body: number): string {
+  const lines = [`    public int ${name}(int x) {`];
+  for (let i = 0; i < body; i++) lines.push(`        x += ${i};`);
+  lines.push("        return x;", "    }");
+  return lines.join("\n");
+}
+const sample = [
+  "package p;", "",
+  "public class Big {",
+  method("a", 14), "", method("b", 14), "", method("c", 14), "", method("d", 14), "", method("e", 14),
+  "}", "",
+  "interface Tiny {",
+  "    void run();",
+  "}", "",
+  "class Other {", method("f", 20), "}",
+].join("\n");
+
+describe("autoSnippets", () => {
+  const src = sample;
+  const total = src.split("\n").length;
+  const refs = autoSnippets("Big.java", src);
+  const lines = src.split("\n");
+  it("sample is ~150 lines", () => expect(total).toBeGreaterThan(90));
+  it("yields at least one chunk, all 20-80 lines, unique ids, in range", () => {
+    expect(refs.length).toBeGreaterThan(1);
+    for (const r of refs) {
+      const n = r.endLine - r.startLine + 1;
+      expect(n).toBeGreaterThanOrEqual(20);
+      expect(n).toBeLessThanOrEqual(80);
+      expect(r.endLine).toBeLessThanOrEqual(total);
+      expect(r.file).toBe("Big.java");
+    }
+    expect(new Set(refs.map((r) => r.id)).size).toBe(refs.length);
+  });
+  it("each chunk starts at a declaration line", () => {
+    for (const r of refs) {
+      expect(lines[r.startLine - 1]).toMatch(/^\s*(public |private |protected |static |final |abstract )*(class|interface|enum|record|[\w<>\[\], ]+\s+\w+\s*\()/);
+    }
+  });
+  it("never splits inside a method (chunk ends at brace depth consistent with a boundary)", () => {
+    for (const r of refs) {
+      const last = lines[r.endLine - 1].trim();
+      expect(last).toBe("}");
+    }
+  });
+});
+
+const goodMeta = () => ({
+  id: "q01-x", n: 1, title: "T", category: "c", playbookSection: "s",
+  requirements: ["r"], notes: "n", tradeoffs: ["t"],
+  concepts: [{ id: "c1", title: "t", question: "q", notes: "n", reference: "r" }],
+  thinkItThrough: { q: ["a"] },
+  snippets: [ref({ endLine: 25 })],
+});
+
+describe("validateMeta", () => {
+  const files = { "A.java": 100 };
+  it("accepts a valid meta", () => expect(validateMeta(goodMeta(), files)).toEqual([]));
+  it("rejects non-objects", () => expect(validateMeta(null).length).toBeGreaterThan(0));
+  it("rejects missing concepts", () => {
+    const m: any = goodMeta(); delete m.concepts;
+    expect(validateMeta(m, files).join("\n")).toContain("concepts");
+  });
+  it("rejects duplicate snippet ids", () => {
+    const m = goodMeta(); m.snippets = [ref({ endLine: 25 }), ref({ startLine: 30, endLine: 55 })];
+    expect(validateMeta(m, files).join("\n")).toContain("duplicate");
+  });
+  it("rejects range beyond file length", () => {
+    const m = goodMeta(); m.snippets = [ref({ startLine: 90, endLine: 110 })];
+    expect(validateMeta(m, { "A.java": 100 }).join("\n")).toContain("beyond");
+  });
+  it("rejects under 20 and over 80 lines", () => {
+    const a = goodMeta(); a.snippets = [ref({ endLine: 19 })];
+    expect(validateMeta(a, files).join("\n")).toContain("20");
+    const b = goodMeta(); b.snippets = [ref({ endLine: 81 })];
+    expect(validateMeta(b, files).join("\n")).toContain("80");
+  });
+  it("rejects unknown snippet file when files given", () => {
+    const m = goodMeta(); m.snippets = [ref({ file: "Nope.java", endLine: 25 })];
+    expect(validateMeta(m, files).join("\n")).toContain("Nope.java");
+  });
+});
