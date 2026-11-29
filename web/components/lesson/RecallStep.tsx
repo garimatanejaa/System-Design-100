@@ -45,8 +45,8 @@ export function RecallStep({ problem, initialConceptId = null, onComplete, conti
   return (
     <div>
       {total > 0 ? (
-        <div className="mb-4">
-          <p className="mb-1 text-sm font-bold" aria-live="polite">{count} / {total} marked</p>
+        <div className="mb-5">
+          <p className="recall-count" aria-live="polite">{count} / {total} marked</p>
           <ProgressBar value={count / total} label="Concepts marked" />
         </div>
       ) : null}
