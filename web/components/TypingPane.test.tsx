@@ -102,20 +102,23 @@ describe("TypingPane extras", () => {
     expect(readHistory()).toHaveLength(2);
   });
 
-  it("Tab on appends a tab and advances by the indent unit", () => {
+  // Replaced behaviour: indentation is auto-filled after Enter, so Tab at the start of line content is
+  // swallowed (previously it appended "\t" and advanced by one indent unit).
+  it("Tab on is intercepted but ignored once the indent is auto-filled", () => {
     render(<TypingPane problem={problem2} />);
     fireEvent.change(box(), { target: { value: "a {\n" } });
+    expect(box().value).toBe("a {\n    ");
     expect(fireEvent.keyDown(box(), { key: "Tab" })).toBe(false); // default prevented
-    expect(box().value).toBe("a {\n\t");
+    expect(box().value).toBe("a {\n    ");
     expect(screen.getByRole("status").textContent).toContain("8 / 12 — match");
   });
 
-  it("Tab off is not intercepted and leaves input unchanged", () => {
+  it("Tab off is not intercepted and does not touch the value", () => {
     render(<TypingPane problem={problem2} />);
     fireEvent.click(screen.getByLabelText("Tab indents"));
     fireEvent.change(box(), { target: { value: "a {\n" } });
     expect(fireEvent.keyDown(box(), { key: "Tab" })).toBe(true);
-    expect(box().value).toBe("a {\n");
+    expect(box().value).toBe("a {\n    ");
   });
 
   it("Tab indents toggle persists across remount", () => {
@@ -181,5 +184,72 @@ describe("buildGhost with real Shiki output", () => {
     fireEvent.change(box(), { target: { value: code } });
     expect(done).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Prev")).toBeNull();
+  });
+});
+
+describe("whitespace leniency", () => {
+  // Intentionally replaces the old "type the indentation yourself" behaviour: indent is auto-filled.
+  const src = "a {\n    b;\n    c;\n}";
+  const p = {
+    ...problem,
+    snippets: [{ id: "s1", label: "One", code: src, html: "<pre><code>" + src + "</code></pre>", lines: 4, chars: src.length, file: "A.java" }],
+  } as unknown as Problem;
+  const type = (...keys: string[]) => {
+    for (const k of keys) fireEvent.change(box(), { target: { value: box().value + k } });
+  };
+
+  it("Enter auto-fills the next line's indent", () => {
+    render(<TypingPane problem={p} />);
+    type("a", " ", "{", "\n");
+    expect(box().value).toBe("a {\n    ");
+  });
+
+  it("Space and Tab at the start of line content are ignored and not counted", () => {
+    const ks: boolean[] = [];
+    render(<TypingPane problem={p} onKeystroke={(c) => ks.push(c)} />);
+    type("a", " ", "{", "\n");
+    const before = ks.length;
+    type(" ", " ");
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("a {\n    ");
+    expect(ks.length).toBe(before);
+    expect(screen.getByRole("status").textContent).toContain("match");
+  });
+
+  it("typing the snippet without any indentation completes", () => {
+    const done = vi.fn();
+    render(<TypingPane problem={p} onComplete={done} />);
+    type(..."a {\nb;\nc;\n}");
+    expect(box().value).toBe(src);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("auto-filled indent is not counted as keystrokes", () => {
+    const ks: boolean[] = [];
+    render(<TypingPane problem={p} onKeystroke={(c) => ks.push(c)} />);
+    type(..."a {\nb;\nc;\n}");
+    expect(ks.length).toBe("a {\nb;\nc;\n}".length);
+    expect(ks.every(Boolean)).toBe(true);
+  });
+
+  it("first line indent is auto-filled too", () => {
+    const ind = "    x;\n    y;";
+    const q = { ...p, snippets: [{ ...p.snippets[0], code: ind, html: "<pre><code>" + ind + "</code></pre>" }] } as unknown as Problem;
+    render(<TypingPane problem={q} />);
+    type("x");
+    expect(box().value).toBe("    x");
+  });
+
+  it("Backspace over an auto-filled indent removes the whole run and the newline", () => {
+    render(<TypingPane problem={p} />);
+    type("a", " ", "{", "\n");
+    fireEvent.change(box(), { target: { value: box().value.slice(0, -1) } });
+    expect(box().value).toBe("a {");
+  });
+
+  it("a mistyped Enter does not auto-fill", () => {
+    render(<TypingPane problem={p} />);
+    type("a", "X", "\n");
+    expect(box().value).toBe("aX\n");
   });
 });

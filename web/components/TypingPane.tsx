@@ -118,20 +118,60 @@ function SnippetTyper({
     }
   }, [full.complete, problem.id, snippet.id]);
 
+  /**
+   * Whitespace leniency. Leading indentation is auto-filled and never typed:
+   *  - Enter that matches the target appends the next line's indent;
+   *  - the first typed key of a snippet whose first line is indented prepends that indent;
+   *  - Space/Tab typed while the caret sits at the start of a line's content (next target char is
+   *    not whitespace) is silently dropped;
+   *  - Backspace over an auto-filled indent removes the whole indent run plus its newline.
+   * Auto-filled and ignored characters never reach onKeystroke, so accuracy/WPM only see real keys.
+   */
   const tryChange = useCallback(
     (next: string) => {
-      if (next.length > value.length && coverage(snippet.code, next, tabIndents).wrongEnd > snippet.code.length) return;
-      if (next.length > value.length) {
-        // One keystroke per added character: correct iff the whole prefix up to it still matches.
-        let anyWrong = false;
-        for (let n = value.length + 1; n <= next.length; n++) {
-          const ok = coverage(snippet.code, next.slice(0, n), tabIndents).full.ok;
-          if (!ok) anyWrong = true;
-          hooksRef.current.onKeystroke?.(ok);
+      const code = snippet.code;
+      const sync = (v: string) => {
+        if (taRef.current && taRef.current.value !== v) taRef.current.value = v;
+      };
+      if (next.length < value.length) {
+        const nl = value.lastIndexOf("\n");
+        const tail = value.slice(nl + 1);
+        if (value.length - next.length === 1 && value.startsWith(next) && tail.length > 0 && /^[ \t]+$/.test(tail)) {
+          const v = nl < 0 ? "" : value.slice(0, nl);
+          setValue(v);
+          sync(v);
+          return;
         }
-        if (anyWrong && !prefersReducedMotion()) setShaking(true);
+        setValue(next);
+        return;
       }
-      setValue(next);
+      if (next.length === value.length || !next.startsWith(value)) {
+        setValue(next);
+        return;
+      }
+      let cur = value;
+      let anyWrong = false;
+      for (const c of next.slice(value.length)) {
+        const isOk = matchProgress(code, cur, { tabIndents }).ok;
+        if (isOk && cur === "") cur = /^[ \t]*/.exec(code)![0];
+        const pos = matchProgress(code, cur, { tabIndents }).typed;
+        const lineStart = /^[ \t]*$/.test(cur.slice(cur.lastIndexOf("\n") + 1));
+        const nextCh = code[pos];
+        if (isOk && (c === " " || c === "\t") && lineStart && nextCh !== undefined && nextCh !== " " && nextCh !== "\t" && nextCh !== "\n") continue;
+        const cand = cur + c;
+        if (coverage(code, cand, tabIndents).wrongEnd > code.length) continue; // over-length
+        const ok = matchProgress(code, cand, { tabIndents }).ok;
+        hooksRef.current.onKeystroke?.(ok);
+        if (!ok) anyWrong = true;
+        cur = cand;
+        if (ok && c === "\n") {
+          const at = matchProgress(code, cur, { tabIndents }).typed;
+          cur += /^[ \t]*/.exec(code.slice(at))![0];
+        }
+      }
+      if (anyWrong && !prefersReducedMotion()) setShaking(true);
+      setValue(cur);
+      sync(cur);
     },
     [snippet, tabIndents, value],
   );

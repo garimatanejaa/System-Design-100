@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Design, ProblemMeta } from "./lib/schema";
 import { cutSnippet } from "./lib/snippets";
 import { highlightJava } from "./lib/highlight";
+import { stripForTyping } from "./lib/strip";
 import { verifyQuestion } from "./verify-content";
 
 export interface Snippet {
@@ -52,9 +53,10 @@ export async function buildContent({ contentRoot, outDir }: BuildOptions): Promi
     const snippets: Snippet[] = [];
     for (const ref of meta.snippets) {
       const source = readFileSync(join(dir, "src", ref.file), "utf8");
-      const { code: raw, lines } = cutSnippet(source, ref);
-      const code = raw.replace(/\r\n/g, "\n");
-      snippets.push({ id: ref.id, label: ref.label, code, html: await highlightJava(code), lines, chars: code.length, file: ref.file });
+      const { code: raw } = cutSnippet(source, ref);
+      // Comments and blank lines are never typed; strip before highlighting so html/code/chars/lines agree.
+      const code = stripForTyping(raw);
+      snippets.push({ id: ref.id, label: ref.label, code, html: await highlightJava(code), lines: code.split("\n").length, chars: code.length, file: ref.file });
     }
     problems.push({ ...meta, snippets });
   }

@@ -56,3 +56,11 @@ export function saveBest(key: string, r: Best): boolean {
   storage.set(BEST_KEY, { ...readMap(), [key]: { wpm: r.wpm, accuracy: r.accuracy } });
   return true;
 }
+
+/**
+ * Characters a user actually types for a snippet: leading indentation is auto-filled
+ * (see TypingPane), so it is excluded from the WPM numerator.
+ */
+export function typedChars(code: string): number {
+  return code.replace(/^[ \t]+/gm, "").length;
+}
