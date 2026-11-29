@@ -6,7 +6,7 @@ import { clearHistory, readHistory, type HistoryEntry } from "../lib/storage";
 
 const SHOWN = 10;
 
-export function RecentPractice() {
+export function RecentPractice({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean } = {}) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
 
@@ -23,6 +23,7 @@ export function RecentPractice() {
 
   const recent = [...entries].sort((a, b) => b.at - a.at).slice(0, SHOWN);
 
+  if (hideWhenEmpty && recent.length === 0) return null;
   return (
     <section aria-label="Recent practice" className="mb-6">
       <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-[var(--pd-blue-text)]">Recent practice</h2>

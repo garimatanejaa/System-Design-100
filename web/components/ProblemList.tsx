@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { IndexEntry } from "../lib/data";
 import { isFinished, questionFraction, readProgress, stepsFor, type QuestionProgress } from "../lib/progress";
+import { RecentPractice } from "./RecentPractice";
 import { ProgressBar } from "./ui/ProgressBar";
 
 export function groupByCategory(entries: IndexEntry[], query: string): [string, IndexEntry[]][] {
@@ -34,6 +35,9 @@ export function ProblemList({ entries }: { entries: IndexEntry[] }) {
         aria-label="Search problems"
         className="mb-6 w-full rounded-2xl border-2 border-[var(--ctp-surface1)] bg-[var(--pd-card)] px-4 py-3 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--pd-yellow)]"
       />
+      <div className="mb-6 empty:hidden">
+        <RecentPractice hideWhenEmpty />
+      </div>
       {groups.length === 0 ? (
         <p className="text-[var(--ctp-subtext)]">No problems match &ldquo;{query}&rdquo;.</p>
       ) : (
@@ -50,6 +54,7 @@ export function ProblemList({ entries }: { entries: IndexEntry[] }) {
                 return (
                   <li key={e.id}>
                     <Link href={`/q/${e.id}/`} className="q-card">
+                      <span className="sr-only">{Math.round(frac * 100)}% complete</span>
                       <span className="q-badge" aria-hidden="true">{e.n}</span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2 font-extrabold">
