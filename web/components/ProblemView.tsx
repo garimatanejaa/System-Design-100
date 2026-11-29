@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { TypingPane } from "./TypingPane";
 import { loadProblems, type Problem } from "../lib/data";
 
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; problem: Problem | null };
@@ -53,11 +54,7 @@ export function ProblemView({ id }: { id: string }) {
         ))}
       </div>
       {tab === "typing" ? (
-        <ul className="space-y-1">
-          {p.snippets.map((s) => (
-            <li key={s.id}>{s.label} <span className="text-xs text-[var(--ctp-subtext)]">({s.lines} lines)</span></li>
-          ))}
-        </ul>
+        <TypingPane problem={p} />
       ) : (
         <ul className="space-y-1">
           {p.concepts.map((c) => (
