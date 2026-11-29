@@ -113,7 +113,7 @@ describe("LessonView", () => {
 
   it("type step: no Continue until all snippets typed; enabled when pre-typed", () => {
     const mkS = (id: string, code: string) => ({ id, label: id, code, lines: 1, chars: code.length, file: "A.java",
-      html: `<pre class="shiki"><code><span class="line"><span>${code}</span></span></code></pre>` });
+      html: `<pre class="hl"><code><span class="w">${code}</span></code></pre>` });
     const p = { ...base, snippets: [mkS("s1", "ab")] } as unknown as Problem;
     localStorage.setItem(PROGRESS_KEY, JSON.stringify({ "q1-x": { done: ["learn"], skipped: [], snippets: [] } }));
     render(<LessonView problem={p} />);

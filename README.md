@@ -1,8 +1,8 @@
 # Archetype
 
 Static practice site for system-design questions, with verified Java solutions.
-Content lives in `content/` (see `content/README.md` for the authoring contract); the site is a
-Next.js static export in `web/`.
+Questions are served by the Go API in `server/` (see `server/README.md` for the authoring guide);
+the site is a Next.js static export in `web/`.
 
 ## What you'll see
 
@@ -17,21 +17,31 @@ Questions without a `design` block in their `meta.json` simply skip Schema and D
 
 ```
 npm ci                              # install
-npm test                            # unit tests
-npm run verify [-- q03]             # compile + run + validate questions
-npm run new-question -- 3 splitwise # scaffold content/q03-splitwise/ (fails verify until filled)
-npm run build:content               # generate web data from content/
-npm run build -w web                # static export to web/out
-npm run build                       # build:content then web
+npm test                            # web unit tests
+npm run build -w web                # static export to web/out (needs NEXT_PUBLIC_API_URL)
+cd server && go test ./...          # API and authoring tests
 ```
+
+## Deploying the API (Railway)
+
+The site is static; the question data comes from the Go API in `server/`, deployed
+on Railway with a SQLite volume. Step-by-step setup is in
+[`docs/deploy-railway.md`](docs/deploy-railway.md). Questions are then authored
+against the live server with `archetypectl new`, `check`, `push --remote` and
+`pull --remote` (see `server/README.md`).
 
 ## Deploying to GitHub Pages
 
-`.github/workflows/pages.yml` runs on push to `main` (or manually): tests, verifies, builds,
+`.github/workflows/pages.yml` runs on push to `main` (or manually): server tests and seed verification, web tests, build,
 and deploys `web/out`.
 
 - **One-time setup:** the repo owner enables Pages with source **GitHub Actions**
   (Settings > Pages).
+- **The Pages build needs the API URL.** Set the repository variable
+  `NEXT_PUBLIC_API_URL` (Settings > Secrets and variables > Actions > Variables)
+  to the Railway URL, e.g. `https://<service>.up.railway.app`, then re-run the
+  workflow. It is baked in at build time; without it the site is blank. The server's
+  `ALLOWED_ORIGINS` must include the Pages origin (`https://<owner>.github.io`).
 - The site is built with `BASE_PATH=/System-Design-100` (and the same value as
   `NEXT_PUBLIC_BASE_PATH`); change both if the repository is renamed.
 - `NEXT_PUBLIC_REPO_OWNER` is set from `github.repository_owner` at build time and pins the GitHub owner the site links to.

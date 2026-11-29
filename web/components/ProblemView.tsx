@@ -1,10 +1,14 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { LessonView } from "./lesson/LessonView";
-import { isFixture, loadProblems, type Problem } from "../lib/data";
+import { fetchIndex, fetchProblem } from "../lib/api";
+import { isFixture, type Problem } from "../lib/data";
 
-type State = { status: "loading" } | { status: "error" } | { status: "ready"; problem: Problem | null; next: { id: string; title: string } | null };
+type State =
+  | { status: "loading" }
+  | { status: "error"; id: string }
+  | { status: "ready"; id: string; problem: Problem | null; next: { id: string; title: string } | null };
 
 export function NotFound() {
   return (
@@ -17,33 +21,67 @@ export function NotFound() {
   );
 }
 
-export function ProblemView({ id }: { id: string }) {
+export function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="lesson" role="alert">
+      <h1 className="mb-2 text-xl font-bold">Could not load {what}</h1>
+      <p className="mb-3 text-[var(--muted)]">The question service did not respond. Check your connection and try again.</p>
+      <p className="flex items-center gap-4">
+        <button type="button" className="chip" onClick={onRetry}>Retry</button>
+        <Link href="/" className="back-link">Back to all problems</Link>
+      </p>
+    </div>
+  );
+}
+
+export function LessonSkeleton() {
+  return (
+    <div className="lesson" aria-busy="true" aria-label="Loading problem">
+      <div className="skeleton" style={{ height: 28, width: "55%" }} />
+      <div className="skeleton" style={{ height: 14, width: "80%", marginTop: 16 }} />
+      <div className="skeleton" style={{ height: 14, width: "70%", marginTop: 8 }} />
+      <div className="skeleton" style={{ height: 220, marginTop: 24 }} />
+    </div>
+  );
+}
+
+/** Question page body. `id` is null when the `?id=` query parameter is missing. */
+export function ProblemView({ id, conceptId }: { id: string | null; conceptId: string | null }) {
   const [state, setState] = useState<State>({ status: "loading" });
-  // Deep link: /q/<id>/?c=<conceptId> opens the Recall step (read client-side; static export).
-  const [conceptId, setConceptId] = useState<string | null | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((a) => a + 1), []);
 
   useEffect(() => {
-    setConceptId(new URLSearchParams(window.location.search).get("c"));
-  }, [id]);
-
-  useEffect(() => {
+    if (!id) return;
     let live = true;
-    loadProblems()
-      .then((ps) => {
-        if (!live) return;
-        const i = ps.findIndex((p) => p.id === id);
-        // The fixture (n === 0) is never offered as a "next" question.
-        const n = i >= 0 ? ps.slice(i + 1).find((p) => !isFixture(p)) : undefined;
-        setState({ status: "ready", problem: i >= 0 ? ps[i] : null, next: n ? { id: n.id, title: n.title } : null });
-      })
-      .catch(() => live && setState({ status: "error" }));
+    setState({ status: "loading" });
+    (async () => {
+      try {
+        const problem = await fetchProblem(id);
+        // The ordered index drives "next question"; a failure there only hides the link.
+        const next = problem
+          ? await fetchIndex()
+              .then((idx) => {
+                const i = idx.findIndex((e) => e.id === id);
+                const n = i >= 0 ? idx.slice(i + 1).find((e) => !isFixture(e)) : undefined;
+                return n ? { id: n.id, title: n.title } : null;
+              })
+              .catch(() => null)
+          : null;
+        if (live) setState({ status: "ready", id, problem, next });
+      } catch {
+        if (live) setState({ status: "error", id });
+      }
+    })();
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, attempt]);
 
-  if (state.status === "loading" || conceptId === undefined) return <p className="lesson text-[var(--muted)]">Loading…</p>;
-  if (state.status === "error") return <p className="lesson">Could not load problem data. <Link href="/">Back home</Link></p>;
+  if (!id) return <NotFound />;
+  // A result for a previous id must never render for the current one.
+  if (state.status === "loading" || state.id !== id) return <LessonSkeleton />;
+  if (state.status === "error") return <LoadError what="this problem" onRetry={retry} />;
   if (!state.problem) return <NotFound />;
   return (
     <LessonView

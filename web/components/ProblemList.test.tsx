@@ -12,7 +12,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("../lib/data", () => ({ loadProblems: () => Promise.resolve([]) }));
+vi.mock("../lib/data", () => ({ loadIndex: () => Promise.resolve([]) }));
 
 const entries: IndexEntry[] = [
   { id: "q01-a", n: 1, title: "Parking Lot", category: "Design", snippetCount: 3, conceptCount: 2, hasDesign: true, tagline: "Park cars.", level: "Intermediate", track: "Infrastructure" },
@@ -124,7 +124,7 @@ describe("ProblemList", () => {
     render(<ProblemList entries={entries} />);
     expect(screen.getByText("1 of 3 complete")).toBeTruthy();
     const trail = screen.getByText("Your study trail").closest("a")!;
-    expect(trail.getAttribute("href")).toBe("/q/q02-b/");
+    expect(trail.getAttribute("href")).toBe("/q/?id=q02-b");
     expect(screen.getByText("1 of 3 questions complete")).toBeTruthy();
   });
 

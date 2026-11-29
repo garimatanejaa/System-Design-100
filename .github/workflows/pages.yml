@@ -13,36 +13,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  server:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+      - run: go vet ./...
+      - run: go test -race ./...
+      # verify prints PASS/FAIL per question, so a broken Java solution is named directly
+      - name: Verify the committed seed
+        run: |
+          db="$(mktemp -d)/seed.db"
+          go run ./cmd/archetypectl seed "$db" seed/seed.sql
+          go run ./cmd/archetypectl verify "$db"
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      # verify first: it prints PASS/FAIL per question, so a broken Java solution is named directly
-      - run: npm run verify
       - run: npm test
-      - run: npm run build:content
       - uses: actions/configure-pages@v5
       - name: Build web
         run: npm run build -w web
         env:
           BASE_PATH: /System-Design-100
           NEXT_PUBLIC_BASE_PATH: /System-Design-100
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
           NEXT_PUBLIC_REPO_OWNER: ${{ github.repository_owner }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/out
 
   deploy:
-    needs: build
+    needs: [build, server]
     runs-on: ubuntu-latest
     permissions:
       pages: write

@@ -1,7 +1,5 @@
-import index from "../public/data/index.json";
-import { ProblemList } from "../components/ProblemList";
-import { visibleEntries, type IndexEntry } from "../lib/data";
+import { HomeView } from "../components/HomeView";
 
 export default function Home() {
-  return <ProblemList entries={visibleEntries(index as IndexEntry[])} />;
+  return <HomeView />;
 }
