@@ -36,7 +36,12 @@ public class Demo {
     public static void main(String[] args) throws Exception {
         TestClock clock = new TestClock();
         boolean[] cardOk = {true};
-        BookingService svc = new BookingService(new DynamicPricing(), (u, c) -> cardOk[0], clock);
+        long[] charged = {0};
+        Runnable[] chargeHook = {() -> { }};
+        BookingService svc = new BookingService(new DynamicPricing(), new PaymentGateway() {
+            public boolean charge(String u, long c) { chargeHook[0].run(); if (cardOk[0]) charged[0] += c; return cardOk[0]; }
+            public void refund(String u, long c) { charged[0] -= c; }
+        }, clock);
         Instant dep = Instant.parse("2026-04-15T10:00:00Z"); // 45 days out: early-bird discount
         svc.addFlight(new Flight("AI101", "DEL", "BOM", dep, 10000, seats(10)));
         svc.addFlight(new Flight("6E202", "DEL", "BOM", dep.plusSeconds(3600), 8000, seats(2)));
@@ -78,8 +83,19 @@ public class Demo {
         svc.release(again);
         check(svc.availableSeats("AI101") == 8, "release frees seats");
 
-        // Cancel returns seats; double cancel is a no-op
+        // Hold expires while the payment is in flight: charge is refunded, seats not sold
+        Hold racing = svc.hold("erin", "AI101", List.of("8A"));
+        long before = charged[0];
+        chargeHook[0] = () -> clock.advance(BookingService.HOLD_TTL);
+        try { svc.confirm("erin", racing); throw new AssertionError("expired-in-flight hold confirmed"); } catch (IllegalStateException expected) { /* ok */ }
+        chargeHook[0] = () -> { };
+        check(charged[0] == before, "charge refunded after expiry during payment");
+        check(svc.availableSeats("AI101") == 8, "seat 8A free again");
+
+        // Cancel returns seats and refunds; double cancel is a no-op
+        long paidBefore = charged[0];
         check(svc.cancel(b.id()) && !svc.cancel(b.id()), "cancel once");
+        check(charged[0] == paidBefore - 18000, "cancel refunds the paid amount once");
         check(svc.availableSeats("AI101") == 10, "cancelled seats back");
 
         // Validation

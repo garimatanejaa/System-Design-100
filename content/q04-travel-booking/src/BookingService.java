@@ -56,7 +56,8 @@ public final class BookingService {
         return inventory(flightId).hold(userId, seatIds, clock.instant(), HOLD_TTL);
     }
 
-    /** Charges the locked price, then converts the hold into a booking. A declined card leaves the hold in place. */
+    /** Charges the locked price, then converts the hold into a booking. A declined card leaves the hold in place;
+     * if the hold expired while paying, the charge is refunded. */
     public Booking confirm(String userId, Hold hold) {
         FlightInventory inv = inventory(hold.flightId());
         if (hold.isExpired(clock.instant())) throw new HoldExpiredException(hold.id());
@@ -65,7 +66,8 @@ public final class BookingService {
         try {
             seats = inv.confirm(hold.id(), userId, clock.instant());
         } catch (HoldExpiredException e) {
-            throw new IllegalStateException("hold expired during payment, refund required for " + hold.id(), e);
+            payments.refund(userId, hold.totalCents()); // charged but the seats were reclaimed: money goes back
+            throw new IllegalStateException("hold expired during payment, charge refunded for " + hold.id(), e);
         }
         Booking booking = new Booking("b" + bookingCounter.incrementAndGet(), hold.flightId(), userId, seats, hold.totalCents());
         bookings.put(booking.id(), booking);
@@ -80,6 +82,7 @@ public final class BookingService {
         Booking booking = bookings.remove(bookingId);
         if (booking == null) return false;
         inventory(booking.flightId()).cancelSeats(booking.seatIds());
+        payments.refund(booking.userId(), booking.paidCents());
         return true;
     }
 
