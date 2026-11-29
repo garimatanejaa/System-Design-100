@@ -1,4 +1,5 @@
 import type { IndexEntry, Problem } from "../../scripts/build-content";
+import type { ConceptRef } from "./data";
 
 export const API_TIMEOUT_MS = 10_000;
 
@@ -15,11 +16,13 @@ export function apiBase(): string {
 }
 
 let indexCache: Promise<IndexEntry[]> | null = null;
+let conceptsCache: Promise<ConceptRef[]> | null = null;
 const problemCache = new Map<string, Promise<Problem>>();
 
 /** Drop all cached results (tests, and the Retry buttons rely on failures never being cached). */
 export function clearApiCache(): void {
   indexCache = null;
+  conceptsCache = null;
   problemCache.clear();
 }
 
@@ -66,13 +69,23 @@ export function fetchIndex(): Promise<IndexEntry[]> {
   return indexCache;
 }
 
+const ID_RE = /^q\d{2,3}-[a-z0-9-]+$/;
+
+function isProblem(b: unknown): b is Problem {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return false;
+  const o = b as Record<string, unknown>;
+  return typeof o.id === "string" && typeof o.title === "string" && Array.isArray(o.concepts) && Array.isArray(o.snippets);
+}
+
 /** The problem, or null when the API says 404. */
 export async function fetchProblem(id: string): Promise<Problem | null> {
+  // Same shape the server accepts; anything else (".", "..", "a/b", empty, huge) is simply unknown.
+  if (id.length > 100 || !ID_RE.test(id)) return null;
   let p = problemCache.get(id);
   if (!p) {
     const q: Promise<Problem> = getJson(`/api/questions/${encodeURIComponent(id)}`).then(({ status, body }) => {
       if (status === 404) throw new NotFound();
-      if (!body || typeof body !== "object") throw new ApiError("Unexpected problem shape");
+      if (!isProblem(body)) throw new ApiError("Unexpected problem shape");
       return body as Problem;
     });
     p = q;
@@ -92,9 +105,17 @@ export async function fetchProblem(id: string): Promise<Problem | null> {
 
 class NotFound extends Error {}
 
-/** Every visible problem, in index order (used by concept browse). Built from cached per-id fetches. */
-export async function fetchAllProblems(): Promise<Problem[]> {
-  const idx = await fetchIndex();
-  const ps = await Promise.all(idx.map((e) => fetchProblem(e.id)));
-  return ps.filter((p): p is Problem => p !== null);
+/** Every visible concept with its problem's id/title/n, in one request (concept browse). */
+export function fetchConcepts(): Promise<ConceptRef[]> {
+  if (!conceptsCache) {
+    const p = getJson("/api/concepts").then(({ body }) => {
+      if (!Array.isArray(body)) throw new ApiError("Unexpected concepts shape");
+      return body as ConceptRef[];
+    });
+    conceptsCache = p;
+    p.catch(() => {
+      if (conceptsCache === p) conceptsCache = null;
+    });
+  }
+  return conceptsCache;
 }

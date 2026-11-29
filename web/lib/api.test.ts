@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiBase, clearApiCache, fetchIndex, fetchProblem } from "./api";
+import { ApiError, apiBase, clearApiCache, fetchConcepts, fetchIndex, fetchProblem } from "./api";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -46,7 +46,7 @@ describe("fetchIndex", () => {
 
 describe("fetchProblem", () => {
   it("returns the problem and caches it per id", async () => {
-    fetchMock.mockResolvedValue(json({ id: "q01-a", title: "A" }));
+    fetchMock.mockResolvedValue(json({ id: "q01-a", title: "A", concepts: [], snippets: [] }));
     expect((await fetchProblem("q01-a"))?.title).toBe("A");
     await fetchProblem("q01-a");
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -54,19 +54,27 @@ describe("fetchProblem", () => {
   });
   it("returns null on 404", async () => {
     fetchMock.mockResolvedValue(json({ error: "not found" }, 404));
-    expect(await fetchProblem("nope")).toBeNull();
+    expect(await fetchProblem("q99-nope")).toBeNull();
   });
   it("throws ApiError on network failure", async () => {
     fetchMock.mockRejectedValue(new TypeError("failed to fetch"));
-    await expect(fetchProblem("x")).rejects.toBeInstanceOf(ApiError);
+    await expect(fetchProblem("q01-x")).rejects.toBeInstanceOf(ApiError);
   });
   it("throws ApiError on invalid JSON", async () => {
     fetchMock.mockResolvedValue(new Response("<html>", { status: 200 }));
-    await expect(fetchProblem("x")).rejects.toBeInstanceOf(ApiError);
+    await expect(fetchProblem("q01-x")).rejects.toBeInstanceOf(ApiError);
   });
   it("throws ApiError on 500", async () => {
     fetchMock.mockResolvedValue(json({ error: "boom" }, 500));
-    await expect(fetchProblem("x")).rejects.toMatchObject({ name: "ApiError", status: 500 });
+    await expect(fetchProblem("q01-x")).rejects.toMatchObject({ name: "ApiError", status: 500 });
+  });
+  it.each([".", "..", "../x", "a/b", "q1", "", "q01-" + "a".repeat(200)])("returns null without fetching for invalid id %j", async (id) => {
+    expect(await fetchProblem(id)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("throws ApiError when a valid id returns an array", async () => {
+    fetchMock.mockResolvedValue(json([entry]));
+    await expect(fetchProblem("q01-a")).rejects.toBeInstanceOf(ApiError);
   });
   it("aborts after 10 seconds", async () => {
     vi.useFakeTimers();
@@ -74,9 +82,31 @@ describe("fetchProblem", () => {
       (_u: string, init: RequestInit) =>
         new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")))),
     );
-    const p = fetchProblem("slow");
+    const p = fetchProblem("q01-slow");
     const assertion = expect(p).rejects.toMatchObject({ name: "ApiError", message: "Request timed out" });
     await vi.advanceTimersByTimeAsync(10_000);
     await assertion;
+  });
+});
+
+describe("fetchConcepts", () => {
+  const ref = { problemId: "q01-a", problemTitle: "A", problemN: 1, id: "c1", title: "T", question: "Q", notes: "", reference: "R" };
+  it("returns the refs from /api/concepts", async () => {
+    fetchMock.mockResolvedValue(json([ref]));
+    expect(await fetchConcepts()).toEqual([ref]);
+    expect(fetchMock.mock.calls[0][0]).toBe("http://api.test/api/concepts");
+  });
+  it("caches a success and does not cache a failure", async () => {
+    fetchMock.mockResolvedValueOnce(json({}, 500)).mockResolvedValueOnce(json([ref]));
+    await expect(fetchConcepts()).rejects.toMatchObject({ name: "ApiError", status: 500 });
+    await fetchConcepts();
+    await fetchConcepts();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("rejects a non-array body and network failure with ApiError", async () => {
+    fetchMock.mockResolvedValueOnce(json({ a: 1 }));
+    await expect(fetchConcepts()).rejects.toBeInstanceOf(ApiError);
+    fetchMock.mockRejectedValueOnce(new TypeError("x"));
+    await expect(fetchConcepts()).rejects.toBeInstanceOf(ApiError);
   });
 });
