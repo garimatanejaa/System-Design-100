@@ -1,6 +1,9 @@
 {
   "id": "q10-file-sync",
   "n": 10,
+  "tagline": "Keep files identical across devices, even after offline edits.",
+  "level": "Advanced",
+  "track": "Collaboration",
   "title": "Dropbox / Google Drive (file sync)",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",

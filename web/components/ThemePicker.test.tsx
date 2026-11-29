@@ -20,10 +20,10 @@ describe("ThemePicker", () => {
     expect(document.documentElement.dataset.theme).toBe("latte");
   });
 
-  it("defaults from prefers-color-scheme: dark", () => {
+  it("stays light by default even when the system prefers dark", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     render(<ThemePicker />);
-    expect(document.documentElement.dataset.theme).toBe("mocha");
+    expect(document.documentElement.dataset.theme).toBe("latte");
   });
 
   it("toggles data-theme and persists to storage", () => {
@@ -33,7 +33,7 @@ describe("ThemePicker", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(document.documentElement.dataset.theme).toBe("latte");
     expect(JSON.parse(localStorage.getItem(THEME_KEY)!)).toBe("latte");
-    expect(screen.getByRole("button").textContent).toContain("Latte");
+    expect(screen.getByRole("button").getAttribute("aria-label")).toBe("Theme: Light. Switch to Dark");
   });
 
   it("restores a stored theme", () => {
@@ -49,10 +49,9 @@ describe("ThemePicker", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("denied");
     });
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
     render(<ThemePicker />);
-    expect(document.documentElement.dataset.theme).toBe("mocha");
-    fireEvent.click(screen.getByRole("button"));
     expect(document.documentElement.dataset.theme).toBe("latte");
+    fireEvent.click(screen.getByRole("button"));
+    expect(document.documentElement.dataset.theme).toBe("mocha");
   });
 });

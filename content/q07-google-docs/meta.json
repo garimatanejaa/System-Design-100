@@ -1,6 +1,9 @@
 {
   "id": "q07-google-docs",
   "n": 7,
+  "tagline": "Keep concurrent edits in sync for every collaborator.",
+  "level": "Advanced",
+  "track": "Collaboration",
   "title": "Google Docs (collaborative editing)",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",

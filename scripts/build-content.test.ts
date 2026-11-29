@@ -24,6 +24,17 @@ describe("build-content", () => {
     expect(e).toEqual({ id: "q00-sample", n: 0, title: "Sample: Greeter", category: "Sample", snippetCount: 2, conceptCount: 1, hasDesign: true });
   });
 
+  it("adds tagline, level and track to index entries when authored", () => {
+    const index = JSON.parse(readFileSync(join(out, "index.json"), "utf8"));
+    const e = index.find((x: { id: string }) => x.id === "q01-url-shortener");
+    expect(e.track).toBe("Infrastructure");
+    expect(e.level).toBe("Intermediate");
+    expect(e.tagline).toBe("Turn long links into fast, reliable redirects at global scale.");
+    for (const x of index.filter((i: { n: number }) => i.n >= 1)) {
+      expect(x.track && x.level && x.tagline).toBeTruthy();
+    }
+  });
+
   it("emits highlighted snippets in problems.json", () => {
     const problems = JSON.parse(readFileSync(join(out, "problems.json"), "utf8"));
     const p = problems.find((x: { id: string }) => x.id === "q00-sample");

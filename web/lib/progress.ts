@@ -7,6 +7,8 @@ export type QuestionProgress = { done: StepId[]; skipped: StepId[]; snippets: st
 export const PROGRESS_KEY = "archetype:progress:v1";
 export const XP_KEY = "archetype:xp:v1";
 export const STREAK_KEY = "archetype:streak:v1";
+export const ACTIVITY_KEY = "archetype:activity:v1";
+export const ACTIVITY_CAP = 60;
 export const XP_STEP = 10;
 export const XP_QUESTION = 50;
 
@@ -118,7 +120,32 @@ function isoLocal(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** ISO local dates (oldest first) on which the learner practised; capped at ACTIVITY_CAP. */
+export function readActivity(): string[] {
+  const v = storage.get<unknown>(ACTIVITY_KEY, []);
+  return Array.isArray(v) ? v.filter((d): d is string => typeof d === "string" && ISO_DATE.test(d)) : [];
+}
+
+export function recordActivity(now: Date): void {
+  const today = isoLocal(now);
+  const log = readActivity();
+  if (log.includes(today)) return;
+  storage.set(ACTIVITY_KEY, [...log, today].slice(-ACTIVITY_CAP));
+}
+
+/** Activity flags for Monday..Sunday of the week containing `now`. */
+export function weekActivity(now: Date): boolean[] {
+  const log = new Set(readActivity());
+  const sinceMonday = (now.getDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, i) =>
+    log.has(isoLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - sinceMonday + i))),
+  );
+}
+
 export function touchStreak(now: Date): { count: number; last: string } {
+  recordActivity(now);
   const today = isoLocal(now);
   const cur = readStreak();
   if (cur.last === today) return { count: cur.count, last: today };

@@ -1,6 +1,9 @@
 {
   "id": "q03-splitwise",
   "n": 3,
+  "tagline": "Track shared expenses and settle balances with fewer transfers.",
+  "level": "Intermediate",
+  "track": "Commerce",
   "title": "Splitwise (expense sharing)",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",

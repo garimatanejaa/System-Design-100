@@ -1,6 +1,9 @@
 {
   "id": "q06-news-feed",
   "n": 6,
+  "tagline": "Build a personalized feed that stays fresh as it grows.",
+  "level": "Advanced",
+  "track": "Communication",
   "title": "Twitter / News Feed",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",

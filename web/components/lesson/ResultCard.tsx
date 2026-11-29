@@ -24,7 +24,7 @@ export function ResultCard({ result, best, onNext, onRetry, nextLabel = "Next sn
     >
       <p className="text-lg font-extrabold text-[var(--ctp-text)]">
         Snippet complete!
-        {result.isNewBest ? <span className="ml-2 rounded-full bg-[var(--pd-yellow)] px-2 py-0.5 text-xs text-[var(--pd-on-accent)]">New best</span> : null}
+        {result.isNewBest ? <span className="ml-2 rounded-full bg-[var(--pd-yellow)] px-2 py-0.5 text-xs text-[var(--pd-yellow-on)]">New best</span> : null}
       </p>
       <div className="mt-3 grid grid-cols-3 gap-2">
         <div className={stat}><div className="text-xs font-bold text-[var(--ctp-subtext)]">WPM</div><div className="text-xl font-extrabold" data-testid="res-wpm">{result.wpm}</div></div>
