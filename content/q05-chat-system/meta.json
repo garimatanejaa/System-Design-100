@@ -1,6 +1,9 @@
 {
   "id": "q05-chat-system",
   "n": 5,
+  "tagline": "Deliver direct messages reliably across people and devices.",
+  "level": "Intermediate",
+  "track": "Communication",
   "title": "WhatsApp / Chat system",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",

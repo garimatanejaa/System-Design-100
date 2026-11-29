@@ -1,20 +1,20 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Nunito } from "next/font/google";
+import { Geist } from "next/font/google";
 import { Header } from "../components/Header";
 import { SITE } from "../lib/site";
 import "./globals.css";
 
-const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito", display: "swap" });
+const sans = Geist({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 
 export const metadata: Metadata = { title: `${SITE.name} Practice` };
 
 // Applies the saved/preferred theme before first paint to avoid a flash.
-const themeInit = `try{var t=JSON.parse(localStorage.getItem("archetype:theme:v1"));if(t!=="mocha"&&t!=="latte")t=matchMedia("(prefers-color-scheme: dark)").matches?"mocha":"latte";document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="mocha"}`;
+const themeInit = `try{var t=JSON.parse(localStorage.getItem("archetype:theme:v1"));if(t!=="mocha")t="latte";document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="latte"}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={nunito.variable} data-theme="mocha" suppressHydrationWarning>
+    <html lang="en" className={sans.variable} data-theme="latte" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>

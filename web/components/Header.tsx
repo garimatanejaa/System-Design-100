@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
+import { Network, Sparkles, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { playbookUrl } from "../lib/site";
 import { readStreak, readXp } from "../lib/progress";
 import { ThemePicker } from "./ThemePicker";
-import { Pill } from "./ui/Pill";
 
 export function Header() {
   const [href, setHref] = useState(() => playbookUrl());
@@ -16,18 +16,33 @@ export function Header() {
     setStreak(readStreak().count);
   }, []);
   return (
-    <header className="flex items-center justify-between gap-4 flex-wrap border-b-2 border-[var(--ctp-surface0)] bg-[var(--ctp-mantle)] px-4 py-3">
-      <Link href="/" className="text-xl font-extrabold !text-[var(--pd-green-text)] no-underline">
-        Practice
-      </Link>
-      <nav className="flex flex-wrap items-center gap-2">
-        <Pill tone="fire" icon="🔥" label={String(streak)} />
-        <Pill tone="xp" icon="⭐" label={String(xp)} />
-        <a href={href} target="_blank" rel="noopener noreferrer" className="text-sm">
-          Study trail →
-        </a>
-        <ThemePicker />
-      </nav>
+    <header className="site-header">
+      <div className="site-header-inner">
+        <Link href="/" className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <Network size={20} strokeWidth={2} />
+          </span>
+          <span>
+            <span className="brand-name">Archetype</span>
+            <span className="brand-sub">System design practice</span>
+          </span>
+        </Link>
+        <nav className="site-nav" aria-label="Main">
+          <Link href="/" className="nav-pill" aria-current="page">Library</Link>
+          <a href={href} target="_blank" rel="noopener noreferrer" className="nav-pill">Study trail</a>
+        </nav>
+        <div className="header-right">
+          <span className="stat-pill stat-pill-xp">
+            <Sparkles size={15} aria-hidden="true" />
+            <span>{xp} XP</span>
+          </span>
+          <span className="stat-pill stat-pill-fire">
+            <Zap size={15} aria-hidden="true" />
+            <span>{streak}<span className="stat-pill-label"> day streak</span></span>
+          </span>
+          <ThemePicker />
+        </div>
+      </div>
     </header>
   );
 }

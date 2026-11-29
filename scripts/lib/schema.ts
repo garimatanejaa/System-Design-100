@@ -16,6 +16,11 @@ export interface ConceptQ {
   readFirst?: string;
 }
 
+export const LEVELS = ["Beginner", "Intermediate", "Advanced"] as const;
+export const TRACKS = ["Infrastructure", "Communication", "Commerce", "Collaboration"] as const;
+export type Level = (typeof LEVELS)[number];
+export type Track = (typeof TRACKS)[number];
+
 export interface ProblemMeta {
   id: string;
   n: number;
@@ -29,6 +34,10 @@ export interface ProblemMeta {
   thinkItThrough: Record<string, string[]>;
   snippets: SnippetRef[];
   design?: Design;
+  /** One-line pitch shown on the home library. */
+  tagline?: string;
+  level?: Level;
+  track?: Track;
 }
 
 export type ColumnKey = "pk" | "fk" | "unique" | "index";

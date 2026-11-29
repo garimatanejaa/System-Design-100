@@ -25,8 +25,8 @@ describe("Header", () => {
     localStorage.setItem(XP_KEY, "120");
     localStorage.setItem(STREAK_KEY, JSON.stringify({ count: 4, last: "2026-11-29" }));
     render(<Header />);
-    expect(screen.getByText("120")).toBeTruthy();
-    expect(screen.getByText("4")).toBeTruthy();
+    expect(screen.getByText("120 XP")).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.textContent === "4 day streak" && el.children.length === 1)).toBeTruthy();
   });
 
   it("renders zeros when storage throws", () => {
@@ -34,6 +34,14 @@ describe("Header", () => {
       throw new Error("denied");
     });
     render(<Header />);
-    expect(screen.getAllByText("0").length).toBe(2);
+    expect(screen.getByText("0 XP")).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.textContent === "0 day streak" && el.children.length === 1)).toBeTruthy();
+  });
+
+  it("links Library to home and Study trail to the playbook", () => {
+    render(<Header />);
+    expect(screen.getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Study trail" }).getAttribute("href")).toContain("github.com");
   });
 });

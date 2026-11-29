@@ -1,6 +1,9 @@
 {
   "id": "q01-url-shortener",
   "n": 1,
+  "tagline": "Turn long links into fast, reliable redirects at global scale.",
+  "level": "Intermediate",
+  "track": "Infrastructure",
   "title": "URL Shortener (bit.ly)",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",

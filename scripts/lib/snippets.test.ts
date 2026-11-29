@@ -78,6 +78,20 @@ describe("validateMeta", () => {
   const files = { "A.java": 100 };
   it("accepts a valid meta", () => expect(validateMeta(goodMeta(), files)).toEqual([]));
   it("rejects non-objects", () => expect(validateMeta(null).length).toBeGreaterThan(0));
+  it("accepts valid tagline, level and track", () => {
+    const m: any = { ...goodMeta(), tagline: "Short and sweet.", level: "Advanced", track: "Commerce" };
+    expect(validateMeta(m, files)).toEqual([]);
+  });
+  it("rejects an invalid level or track", () => {
+    expect(validateMeta({ ...goodMeta(), level: "Expert" }, files).join("\n")).toContain("level");
+    expect(validateMeta({ ...goodMeta(), track: "Misc" }, files).join("\n")).toContain("track");
+  });
+  it("rejects an empty or over-long tagline", () => {
+    expect(validateMeta({ ...goodMeta(), tagline: "  " }, files).join("\n")).toContain("tagline");
+    expect(validateMeta({ ...goodMeta(), tagline: "x".repeat(101) }, files).join("\n")).toContain("tagline");
+    expect(validateMeta({ ...goodMeta(), tagline: "x".repeat(100) }, files)).toEqual([]);
+    expect(validateMeta({ ...goodMeta(), tagline: 5 }, files).join("\n")).toContain("tagline");
+  });
   it("rejects missing concepts", () => {
     const m: any = goodMeta(); delete m.concepts;
     expect(validateMeta(m, files).join("\n")).toContain("concepts");

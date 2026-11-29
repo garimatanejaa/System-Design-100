@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addXp, isFinished, markSnippetTyped, markStepDone, questionFraction, readProgress, readStreak, readXp,
-  skipStep, stepsFor, stepState, touchStreak, xpForSnippet, type QuestionProgress,
+  skipStep, stepsFor, stepState, touchStreak, xpForSnippet, ACTIVITY_KEY, ACTIVITY_CAP, readActivity, recordActivity, weekActivity, type QuestionProgress,
 } from "./progress";
 import { prefersReducedMotion } from "./motion";
 
@@ -164,5 +164,66 @@ describe("motion", () => {
   it("reads matchMedia", () => {
     vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
     expect(prefersReducedMotion()).toBe(true);
+  });
+});
+
+describe("activity log", () => {
+  it("records de-duplicated local dates and reads them back", () => {
+    vi.stubGlobal("localStorage", fake());
+    expect(readActivity()).toEqual([]);
+    recordActivity(new Date(2026, 10, 29, 9));
+    recordActivity(new Date(2026, 10, 29, 22));
+    recordActivity(new Date(2026, 10, 30, 1));
+    expect(readActivity()).toEqual(["2026-11-29", "2026-11-30"]);
+  });
+  it("touchStreak also records activity, even when the streak is unchanged", () => {
+    vi.stubGlobal("localStorage", fake());
+    touchStreak(new Date(2026, 10, 29, 10));
+    touchStreak(new Date(2026, 10, 29, 11));
+    expect(readActivity()).toEqual(["2026-11-29"]);
+  });
+  it("caps at 60 entries, keeping the newest", () => {
+    vi.stubGlobal("localStorage", fake());
+    for (let i = 0; i < ACTIVITY_CAP + 5; i++) recordActivity(new Date(2026, 0, 1 + i));
+    const log = readActivity();
+    expect(log).toHaveLength(ACTIVITY_CAP);
+    expect(log[log.length - 1]).toBe("2026-03-06");
+    expect(log[0]).toBe("2026-01-06");
+  });
+  it("ignores corrupt stored values", () => {
+    const s = fake();
+    s.setItem(ACTIVITY_KEY, JSON.stringify(["2026-11-29", 5, null, "nope"]));
+    vi.stubGlobal("localStorage", s);
+    expect(readActivity()).toEqual(["2026-11-29"]);
+    s.setItem(ACTIVITY_KEY, "{bad");
+    expect(readActivity()).toEqual([]);
+  });
+  it("weekActivity marks Mon..Sun of the week containing now", () => {
+    const s = fake();
+    s.setItem(ACTIVITY_KEY, JSON.stringify(["2026-11-22", "2026-11-23", "2026-11-25", "2026-11-29", "2026-11-30"]));
+    vi.stubGlobal("localStorage", s);
+    // Wed 2026-11-25: week is Mon 23 .. Sun 29
+    expect(weekActivity(new Date(2026, 10, 25))).toEqual([true, false, true, false, false, false, true]);
+  });
+  it("treats Sunday as the last day of its week and Monday as the first of the next", () => {
+    const s = fake();
+    s.setItem(ACTIVITY_KEY, JSON.stringify(["2026-11-29", "2026-11-30"]));
+    vi.stubGlobal("localStorage", s);
+    expect(new Date(2026, 10, 29).getDay()).toBe(0);
+    expect(weekActivity(new Date(2026, 10, 29, 23))).toEqual([false, false, false, false, false, false, true]);
+    expect(weekActivity(new Date(2026, 10, 30))).toEqual([true, false, false, false, false, false, false]);
+  });
+  it("handles month boundaries inside a week", () => {
+    const s = fake();
+    s.setItem(ACTIVITY_KEY, JSON.stringify(["2026-12-01"]));
+    vi.stubGlobal("localStorage", s);
+    // Thu 2026-12-03: week is Mon Nov 30 .. Sun Dec 6
+    expect(weekActivity(new Date(2026, 11, 3))).toEqual([false, true, false, false, false, false, false]);
+  });
+  it("does not throw when storage throws", () => {
+    vi.stubGlobal("localStorage", { getItem: throwing, setItem: throwing, removeItem: throwing });
+    expect(readActivity()).toEqual([]);
+    expect(() => recordActivity(new Date())).not.toThrow();
+    expect(weekActivity(new Date())).toEqual([false, false, false, false, false, false, false]);
   });
 });
