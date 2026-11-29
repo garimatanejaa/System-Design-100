@@ -167,4 +167,19 @@ describe("buildGhost with real Shiki output", () => {
     expect(spans.map((x) => x.textContent).join("")).toBe(s.code);
     expect(doc.querySelector(".shiki")).toBeTruthy();
   });
+
+  it("onKeystroke fires per typed char (incl. later deleted); onComplete once; hideNav", () => {
+    const ks: boolean[] = [];
+    const done = vi.fn();
+    render(<TypingPane problem={problem} hideNav onKeystroke={(c) => ks.push(c)} onComplete={done} />);
+    fireEvent.change(box(), { target: { value: "i" } });
+    fireEvent.change(box(), { target: { value: "iX" } });
+    fireEvent.change(box(), { target: { value: "i" } });
+    expect(ks).toEqual([true, false]);
+    fireEvent.change(box(), { target: { value: code } });
+    fireEvent.change(box(), { target: { value: code.slice(0, -1) } });
+    fireEvent.change(box(), { target: { value: code } });
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Prev")).toBeNull();
+  });
 });
