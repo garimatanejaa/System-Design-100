@@ -8,3 +8,7 @@ tmp
 web/public/data
 .vitest
 web/next-env.d.ts
+*.db
+*.db-wal
+*.db-shm
+work/
