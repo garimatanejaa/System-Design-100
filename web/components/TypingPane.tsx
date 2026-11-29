@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Problem } from "../lib/data";
 import { matchProgress } from "../lib/typing";
-import { addHistory, storage } from "../lib/storage";
+import { addHistory } from "../lib/storage";
 import { ThinkItThrough } from "./ThinkItThrough";
 import { prefersReducedMotion } from "../lib/motion";
 
@@ -16,8 +16,6 @@ export type TypingHooks = {
   /** Hide the built-in Prev/Next snippet navigation. */
   hideNav?: boolean;
 };
-
-export const TAB_KEY = "archetype:tabIndents";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -93,7 +91,8 @@ function SnippetTyper({
   const ghostRef = useRef<HTMLDivElement>(null);
   const recorded = useRef(false);
   const [value, setValue] = useState("");
-  const [tabIndents, setTabIndents] = useState(() => storage.get<boolean>(TAB_KEY, true) !== false);
+  // Indentation is auto-filled, so the typed-Tab shortcut is gone; Tab keeps its normal focus behaviour.
+  const tabIndents = false;
   const [focused, setFocused] = useState(false);
 
   const ghost = useMemo(() => buildGhost(snippet.code, snippet.html), [snippet]);
@@ -142,7 +141,17 @@ function SnippetTyper({
           sync(v);
           return;
         }
-        setValue(next);
+        // Multi-char deletion (Ctrl/Alt+Backspace, selection, cut): if it lands at the start of a
+        // line's content on a still-correct prefix, re-fill that line's indent.
+        let v = next;
+        const cut = next.lastIndexOf("\n") + 1;
+        if (cut > 0 && /^[ \t]*$/.test(next.slice(cut)) && matchProgress(code, next, { tabIndents }).ok) {
+          const base = next.slice(0, cut);
+          const at = matchProgress(code, base, { tabIndents }).typed;
+          v = base + /^[ \t]*/.exec(code.slice(at))![0];
+        }
+        setValue(v);
+        sync(v);
         return;
       }
       if (next.length === value.length || !next.startsWith(value)) {
@@ -230,11 +239,7 @@ function SnippetTyper({
             if (e.key === "Escape") {
               e.preventDefault();
               e.currentTarget.blur();
-            // Tab is captured only when "Tab indents" is on. When off it is deliberately NOT
-            // intercepted so keyboard users can move focus out of the textarea (accessibility).
-            } else if (e.key === "Tab" && tabIndents && !e.shiftKey) {
-              e.preventDefault();
-              tryChange(value + "\t");
+            // Tab is deliberately NOT intercepted so keyboard users can move focus out (accessibility).
             }
           }}
         />
@@ -245,17 +250,6 @@ function SnippetTyper({
       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
         <span role="status" aria-live="polite">{full.typed} / {full.total} — {status}</span>
         <button className={btn} onClick={restart}>Restart</button>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={tabIndents}
-            onChange={(e) => {
-              setTabIndents(e.target.checked);
-              storage.set(TAB_KEY, e.target.checked);
-            }}
-          />
-          Tab indents
-        </label>
         <span className="text-xs text-[var(--ctp-subtext)]">Esc to leave the editor</span>
       </div>
       <ThinkItThrough prompts={prompts} storageKey={`archetype:notes:${problem.id}:${snippet.id}`} />
