@@ -4,7 +4,7 @@
   "tagline": "Turn long links into fast, reliable redirects at global scale.",
   "level": "Intermediate",
   "track": "Infrastructure",
-  "title": "URL Shortener (bit.ly)",
+  "title": "URL shortener",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",
   "requirements": [

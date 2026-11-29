@@ -6,6 +6,13 @@ export type { Problem, IndexEntry, Design, DesignTable, DesignColumn, DesignRela
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
+/**
+ * q00-sample is a pipeline test fixture (n === 0). It stays in index.json/problems.json so tests and
+ * its lesson page keep working, but the library UI hides it: home list, counts and "next question".
+ */
+export const isFixture = (e: { n: number }): boolean => e.n === 0;
+export const visibleEntries = <T extends { n: number }>(entries: T[]): T[] => entries.filter((e) => !isFixture(e));
+
 let cache: Promise<Problem[]> | null = null;
 
 /** Client-side fetch of the generated problems.json (served from public/data, honours basePath). */
