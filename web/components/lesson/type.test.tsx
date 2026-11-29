@@ -160,14 +160,14 @@ describe("TypeStep extras", () => {
     expect(screen.getByTestId("hud-acc").textContent).toBe("100%");
     expect(screen.getByTestId("hud-time").textContent).toBe("00:00");
   });
-  it("Tab indent counts as one keystroke", () => {
+  it("Tab indent is auto-filled and not counted as a keystroke", () => {
     const tab = { ...one, snippets: [mk("s1", "\tab")] } as Problem;
     render(<TypeStep problem={tab} />);
     fireEvent.keyDown(box(), { key: "Tab" });
     fireEvent.change(box(), { target: { value: "\ta" } });
-    // 2 keystrokes so far, both correct
+    // The Tab press only auto-fills the indent (not a keystroke); "a" is the one real, correct keystroke.
     expect(screen.getByTestId("hud-acc").textContent).toBe("100%");
     fireEvent.change(box(), { target: { value: "\taX" } });
-    expect(screen.getByTestId("hud-acc").textContent).toBe("67%");
+    expect(screen.getByTestId("hud-acc").textContent).toBe("50%");
   });
 });

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Problem } from "../../lib/data";
 import { TypingPane } from "../TypingPane";
-import { accuracy, elapsedMs, getBest, newRun, recordKeystroke, saveBest, stopRun, wpm, type Best, type Run } from "../../lib/stats";
+import { accuracy, typedChars, elapsedMs, getBest, newRun, recordKeystroke, saveBest, stopRun, wpm, type Best, type Run } from "../../lib/stats";
 import { addXp, markSnippetTyped, readProgress, touchStreak, xpForSnippet } from "../../lib/progress";
 import { burst } from "../../lib/confetti";
 import { StatsHud } from "./StatsHud";
@@ -61,7 +61,7 @@ export function TypeStep({ problem, onComplete, onAllTyped }: { problem: Problem
     runRef.current = stopped;
     setRun(stopped);
     const ms = elapsedMs(stopped, Date.now());
-    const w = wpm(snippet.chars, ms);
+    const w = wpm(typedChars(snippet.code), ms);
     const acc = accuracy(stopped);
     const key = `${problem.id}:${snippet.id}`;
     const isNewBest = saveBest(key, { wpm: w, accuracy: acc });
@@ -114,7 +114,7 @@ export function TypeStep({ problem, onComplete, onAllTyped }: { problem: Problem
           );
         })}
       </div>
-      <StatsHud run={run} correctChars={result ? snippet.chars : undefined} />
+      <StatsHud run={run} correctChars={result ? typedChars(snippet.code) : undefined} />
       <TypingPane
         key={`${snippet.id}:${attempt}`}
         problem={problem}

@@ -67,3 +67,10 @@ describe("best", () => {
     expect(saveBest("a", { wpm: 5, accuracy: 5 })).toBe(true);
   });
 });
+
+describe("typedChars", () => {
+  it("excludes auto-filled leading indentation", async () => {
+    const { typedChars } = await import("./stats");
+    expect(typedChars("a {\n    b;\n\tc;\n}")).toBe("a {\nb;\nc;\n}".length);
+  });
+});
