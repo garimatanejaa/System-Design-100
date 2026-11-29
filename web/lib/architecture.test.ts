@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NODE_H, NODE_W, estimateTextWidth, layoutArchitecture, routeBetween } from "./architecture";
 import type { ArchNode } from "./types";
@@ -90,11 +90,11 @@ describe("layoutArchitecture sizing", () => {
   });
 });
 
-const root = join(__dirname, "../../content");
-const questions = readdirSync(root).filter((d) => /^q\d/.test(d));
+// The golden snapshot of the served problems (server/testdata/golden) carries every real architecture.
+const golden = JSON.parse(readFileSync(join(__dirname, "../../server/testdata/golden/problems.json"), "utf8")) as { id: string; design?: { architecture: { nodes: ArchNode[]; edges: { from: string; to: string; label?: string }[] } } }[];
 
-describe.each(questions)("real architecture %s", (dir) => {
-  const arch = JSON.parse(readFileSync(join(root, dir, "meta.json"), "utf8")).design?.architecture;
+describe.each(golden.map((q) => q.id))("real architecture %s", (id) => {
+  const arch = golden.find((q) => q.id === id)!.design?.architecture;
   it("fits every node and label pill inside width/height without overlaps", () => {
     if (!arch) return;
     const l = layoutArchitecture(arch.nodes, arch.edges);
