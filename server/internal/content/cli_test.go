@@ -1,6 +1,7 @@
 package content
 
 import (
+	"archetype/server/internal/highlight"
 	"bytes"
 	"context"
 	"database/sql"
@@ -415,5 +416,39 @@ func TestLargeSourceSeedRoundTrip(t *testing.T) {
 	got, err := st2.GetQuestion(context.Background(), "q42-big")
 	if err != nil || got.JavaFiles[0].Source != sb.String() || len(got.Snippets) != 2 || got.Snippets[0].HTML == "" {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestCSSSubcommandWritesHighlightCSS(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "h.css")
+	if _, err := runCLI(t, "css", f); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != highlight.CSS() {
+		t.Fatal("css file differs from highlight.CSS()")
+	}
+	if _, err := runCLI(t, "css"); err == nil {
+		t.Fatal("expected usage error")
+	}
+}
+
+// The committed web stylesheet must match the generator; regenerate with
+// `cd server && go run ./cmd/archetypectl css ../web/app/highlight.css`.
+func TestCommittedHighlightCSSInSync(t *testing.T) {
+	got, err := os.ReadFile(filepath.Join("..", "..", "..", "web", "app", "highlight.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != highlight.CSS() {
+		t.Fatal("web/app/highlight.css is stale; regenerate with archetypectl css")
+	}
+	for _, sel := range []string{`[data-theme="latte"] .hl .k`, `[data-theme="mocha"] .hl .k`} {
+		if !strings.Contains(string(got), sel) {
+			t.Fatalf("missing %s", sel)
+		}
 	}
 }
