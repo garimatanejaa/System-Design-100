@@ -109,3 +109,20 @@ describe("DesignStep", () => {
     expect(container.querySelector("svg")).toBeTruthy();
   });
 });
+
+describe("ArchitectureDiagram sizing", () => {
+  it("viewBox covers every node box and the svg width equals the viewBox", () => {
+    mockReduced(false);
+    const { container } = render(<ArchitectureDiagram architecture={design.architecture} />);
+    const svg = container.querySelector("svg")!;
+    const [, , vw, vh] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+    expect(Number(svg.getAttribute("width"))).toBe(vw);
+    expect(Number(svg.getAttribute("height"))).toBe(vh);
+    const rects = Array.from(container.querySelectorAll("rect.arch-node"));
+    expect(rects.length).toBe(design.architecture.nodes.length);
+    for (const r of rects) {
+      expect(Number(r.getAttribute("x")) + Number(r.getAttribute("width"))).toBeLessThanOrEqual(vw);
+      expect(Number(r.getAttribute("y")) + Number(r.getAttribute("height"))).toBeLessThanOrEqual(vh);
+    }
+  });
+});
