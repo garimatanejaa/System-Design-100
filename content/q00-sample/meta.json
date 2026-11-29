@@ -1,0 +1,24 @@
+{
+  "id": "q00-sample",
+  "n": 0,
+  "title": "Sample: Greeter",
+  "category": "Sample",
+  "playbookSection": "N/A",
+  "requirements": ["Format a greeting for a name", "Track how many greetings were produced"],
+  "notes": "A tiny fixture used to exercise the content pipeline.",
+  "tradeoffs": ["Keeping history in memory is simple but unbounded"],
+  "concepts": [
+    {
+      "id": "immutability",
+      "title": "Defensive copies",
+      "question": "Why does history() return a copy?",
+      "notes": "Callers must not mutate internal state.",
+      "reference": "List.copyOf returns an unmodifiable snapshot."
+    }
+  ],
+  "thinkItThrough": { "How would you bound the history?": ["Ring buffer", "Evict oldest on overflow"] },
+  "snippets": [
+    { "id": "greeter-core", "file": "Greeter.java", "startLine": 7, "endLine": 52, "label": "Greeter class" },
+    { "id": "demo-main", "file": "Demo.java", "startLine": 5, "endLine": 35, "label": "Demo main" }
+  ]
+}

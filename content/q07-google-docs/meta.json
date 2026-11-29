@@ -1,0 +1,98 @@
+{
+  "id": "q07-google-docs",
+  "n": 7,
+  "title": "Google Docs (collaborative editing)",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Operation transform for single-character insert and delete satisfies TP1: both application orders of any concurrent pair yield the same text",
+    "Concurrent inserts at the same position are ordered deterministically by site id",
+    "Concurrent deletes of the same character remove it exactly once",
+    "The server imposes one total order: stale ops are transformed against every op committed since their base revision",
+    "Clients apply local edits immediately, buffer them while one op is in flight, and transform remote ops past their buffer",
+    "Delayed or reordered delivery of broadcasts still converges all replicas to the server text",
+    "A late joiner starts from a snapshot plus revision and keeps up",
+    "Out-of-range positions are rejected without corrupting state",
+    "Many threads editing concurrently converge"
+  ],
+  "notes": "Chosen approach: operational transformation with a central sequencing server (the Jupiter/Google Docs model). A central server already exists for auth, persistence and presence, and it gives a total order for free, which reduces OT to the simple TP1 property and avoids the notoriously hard TP2 needed in peer-to-peer OT. A CRDT (RGA, Logoot, Yjs) would be the alternative when offline-first, peer-to-peer or no-server operation matters; it pays with per-character metadata and tombstones. Ops are single characters to keep the transform small and provably correct (the Demo checks TP1 over every op pair); real editors batch runs and compose ops. The server transforms an incoming op against history since its base revision, applies and broadcasts it; the origin receives its own op back as the ack. Each client keeps only one op in flight and a buffer behind it, transforming incoming remote ops against the whole buffer, so every op the server sees has a base revision the sender can account for. Thread safety: DocServer.submit is synchronized and only enqueues onto lock-free inboxes; DocClient is monitor-guarded and calls the server while holding its own lock, never the reverse, so there is no lock cycle.",
+  "tradeoffs": [
+    "OT with a central server is compact and keeps full-fidelity history, but the server is a sequencing bottleneck per document (shard by document id) and clients need connectivity to commit",
+    "CRDTs merge without a server and handle offline well, but carry per-character identifiers and tombstones that must be garbage collected",
+    "One op in flight per client keeps transformation to a single linear buffer, trading throughput on high-latency links for simplicity",
+    "Character-level ops make intention preservation easy to reason about; real systems compose runs to reduce history and network chatter",
+    "Revision history grows without bound here; production snapshots periodically and truncates"
+  ],
+  "concepts": [
+    {
+      "id": "ot-vs-crdt",
+      "title": "OT versus CRDT",
+      "question": "Why choose operational transformation over a CRDT, or the reverse?",
+      "notes": "Depends on whether a server can sequence edits.",
+      "reference": "OT transforms concurrent operations against each other so they can apply in any order; with a central server that supplies a total order only TP1 is needed, and the model is compact. CRDTs give each character a unique ordered identifier so merges are commutative with no server, ideal for offline and peer-to-peer, at the price of metadata and tombstones. Google Docs uses OT; Figma-style and local-first tools favour CRDTs."
+    },
+    {
+      "id": "transform-correctness",
+      "title": "Transform correctness (TP1)",
+      "question": "What property must the transform function satisfy and how do you test it?",
+      "notes": "Convergence is a property of the function, not of the network.",
+      "reference": "For concurrent ops a and b on the same state, apply(a) then T(b,a) must equal apply(b) then T(a,b). Test it exhaustively over small documents for every op pair, including equal positions and same-target deletes. Ties need a deterministic rule (site id) so both sides break them the same way."
+    },
+    {
+      "id": "client-buffer",
+      "title": "Client state machine",
+      "question": "Why does the client keep one op in flight and buffer the rest?",
+      "notes": "Bounds the transformation problem.",
+      "reference": "With one in-flight op the server's missing history for it is exactly the broadcasts that arrive before its ack. Everything typed afterwards waits in a buffer that gets transformed against each incoming remote op, and is sent with the new base revision when the ack lands. This avoids a quadratic transformation diamond."
+    },
+    {
+      "id": "ordering-and-ack",
+      "title": "Server ordering and acknowledgement",
+      "question": "How does the server give everyone one history and how does a client know its op landed?",
+      "notes": "A single writer per document.",
+      "reference": "Each document is owned by one sequencer (a thread, actor or partition) that transforms, applies, assigns the next revision and broadcasts. The originator sees its own op in the broadcast stream, which doubles as the ack and carries the final transformed form."
+    },
+    {
+      "id": "presence-and-scale",
+      "title": "Scaling, history and presence",
+      "question": "How does this scale to millions of documents and long sessions?",
+      "notes": "Documents are independent.",
+      "reference": "Shard by document id so each document has a single sequencer; WebSocket gateways fan out broadcasts. Persist the op log and take periodic snapshots so joiners load snapshot plus tail. Cursors and selections are ephemeral presence data transformed by the same ops but never persisted."
+    }
+  ],
+  "thinkItThrough": {
+    "Two users type at the same index at the same instant. Why do they not diverge, and who ends up first?": [
+      "Both transforms use the same tie-break on site id",
+      "Whichever site sorts lower keeps its index; the other shifts by one",
+      "Convergence does not depend on who reached the server first"
+    ],
+    "A user types while their previous keystroke is still unacknowledged and a remote edit arrives. What does the client do?": [
+      "Transform the remote op past the in-flight op and the buffer before applying it",
+      "Transform each buffered op past the remote op in the same step",
+      "Send the next buffered op with the revision of the ack"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "transform",
+      "file": "Transformer.java",
+      "startLine": 3,
+      "endLine": 31,
+      "label": "Operational transform for insert and delete"
+    },
+    {
+      "id": "server-submit",
+      "file": "DocServer.java",
+      "startLine": 7,
+      "endLine": 45,
+      "label": "Server sequencing and broadcast"
+    },
+    {
+      "id": "client-sync",
+      "file": "DocClient.java",
+      "startLine": 30,
+      "endLine": 70,
+      "label": "Client edit, pump and remote transform"
+    }
+  ]
+}

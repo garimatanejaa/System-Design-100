@@ -1,0 +1,98 @@
+{
+  "id": "q10-file-sync",
+  "n": 10,
+  "title": "Dropbox / Google Drive (file sync)",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Files are split by content-defined chunking: lossless, bounded chunk sizes, deterministic, and stable when bytes are inserted near the start",
+    "Chunks are content-addressed by SHA-256; identical chunks are stored once across files and versions and reference counted",
+    "The server rejects chunks that do not match their hash and commits referencing a missing chunk, leaving no trace",
+    "Clients upload only the chunks the server lacks and download only chunks missing from their local cache (delta sync)",
+    "Every commit creates a new immutable version; old versions can be restored as a new version and pruned, freeing chunks no other version uses",
+    "Commits use optimistic concurrency on the base version; of concurrent commits to one file exactly one wins",
+    "A losing device keeps its edit as a conflicted copy and adopts the server version, so no edit is lost",
+    "Deletes propagate as tombstones",
+    "Devices learn what changed through a server change log and cursor, and converge to identical files after concurrent syncing"
+  ],
+  "notes": "Sync is built on three ideas. First, content-defined chunking (a gear rolling hash that cuts where the last 64 bytes hash to a pattern) makes chunk boundaries depend on content, so an insert early in a file changes only the chunks around it rather than shifting every fixed-size block; the Demo shows over 90 percent of chunks surviving a 10 byte prefix insert. Second, a content-addressed ChunkStore names chunks by SHA-256, which gives deduplication across files, users and versions, free integrity checks, and idempotent uploads; reference counts from committed versions drive garbage collection when old versions are pruned. Third, metadata is separate from data: a file version is just an ordered list of chunk hashes, committed with optimistic concurrency (expected version), so races have exactly one winner and the loser resolves a conflict instead of overwriting. The client protocol is push then pull: chunk locally, ask which hashes are missing, upload only those, commit, then ask the change log what moved since the cursor and fetch only uncached chunks. Thread safety: the server serialises metadata changes in short critical sections that handle only hashes, never file bytes, and the chunk store has its own lock (always taken after the server lock, never the reverse); a DeviceClient is single-threaded by contract.",
+  "tradeoffs": [
+    "Content-defined chunking costs CPU and yields variable-size chunks but dedups far better than fixed blocks when files are edited in the middle or shifted",
+    "Smaller average chunks give finer deltas and more dedup but bigger metadata and more round trips; Dropbox-class systems use several MB, this model uses hundreds of bytes for tests",
+    "Uploading chunks before commit can leave orphans when a client dies; production runs a grace-period sweeper, and a prune racing a dedup hit makes the commit fail so the client re-uploads",
+    "Conflicted copies preserve every edit but push resolution onto the user; operational transforms or CRDTs apply only for structured documents",
+    "Per-file optimistic concurrency is simple and scalable (shard metadata by user or path); cross-file atomic moves need a transaction or a namespace-level log"
+  ],
+  "concepts": [
+    {
+      "id": "chunking-strategy",
+      "title": "Fixed versus content-defined chunking",
+      "question": "How should a large file be split for sync and dedup?",
+      "notes": "What happens when bytes are inserted?",
+      "reference": "Fixed-size blocks are simple, but an insert shifts every later block so none match. Content-defined chunking cuts at positions determined by a rolling hash of nearby bytes, so boundaries re-synchronise after an edit and only chunks around it change. Bound sizes with min and max to avoid pathological chunks."
+    },
+    {
+      "id": "dedup-and-gc",
+      "title": "Deduplication and garbage collection",
+      "question": "How do you store each unique chunk once and still delete data safely?",
+      "notes": "Content addressing plus reference counts.",
+      "reference": "Name chunks by their hash, check existence before upload, and count references from committed versions. Deleting or pruning a version decrements counts and frees chunks that reach zero. Guard against races between uploads and frees with commit-time validation, grace periods or leases."
+    },
+    {
+      "id": "sync-protocol",
+      "title": "Sync protocol and change feed",
+      "question": "How does a device find out what changed and fetch only what it needs?",
+      "notes": "Avoid scanning everything.",
+      "reference": "The server keeps an ordered change log per account; a device stores a cursor and asks for changes since it, then compares chunk hash lists with its local cache and downloads the difference. Notifications (long poll, WebSocket, push) prompt a sync but the cursor makes it correct if one is missed."
+    },
+    {
+      "id": "conflict-resolution",
+      "title": "Conflicts",
+      "question": "Two devices edit the same file offline. What happens?",
+      "notes": "Never lose a user's edit.",
+      "reference": "Commits carry the base version; the server accepts only if it matches the current one. The loser gets a conflict, keeps its content as a conflicted copy and takes the winning version. For mergeable formats (text, docs) use three-way merge or OT/CRDT instead."
+    },
+    {
+      "id": "versioning-restore",
+      "title": "Versioning and restore",
+      "question": "How do you offer history and restore without copying data?",
+      "notes": "Versions are cheap when chunks are shared.",
+      "reference": "A version is metadata: a list of chunk hashes. Restore appends a new version pointing at an old chunk list, so history is never rewritten and no bytes move. Retention policy prunes old versions, which releases chunk references."
+    }
+  ],
+  "thinkItThrough": {
+    "A 1 GB file gets one byte changed in the middle. What crosses the network?": [
+      "Re-chunk, hash, ask the server which hashes are missing",
+      "Only the changed chunk (and possibly a neighbour) uploads",
+      "Other devices download just that chunk because they cache the rest"
+    ],
+    "Two devices sync the same file at the same moment. Walk through who wins and what the loser sees.": [
+      "Both commit against the same base version; the server accepts the first",
+      "The second gets a conflict, saves its bytes as a conflicted copy and pulls the winner",
+      "No data is lost and both devices converge to the same file set"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "cdc",
+      "file": "Chunker.java",
+      "startLine": 8,
+      "endLine": 49,
+      "label": "Content-defined chunking with a gear hash"
+    },
+    {
+      "id": "client-push",
+      "file": "DeviceClient.java",
+      "startLine": 64,
+      "endLine": 107,
+      "label": "Push: delta upload, commit and conflicted copy"
+    },
+    {
+      "id": "server-versions",
+      "file": "SyncServer.java",
+      "startLine": 38,
+      "endLine": 58,
+      "label": "Commit, restore and prune with optimistic versions"
+    }
+  ]
+}

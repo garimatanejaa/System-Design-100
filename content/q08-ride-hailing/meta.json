@@ -1,0 +1,107 @@
+{
+  "id": "q08-ride-hailing",
+  "n": 8,
+  "title": "Uber / Ola (ride hailing)",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Drivers go online and offline and report locations; only available drivers are in the geo index",
+    "Nearby lookup returns drivers within a radius, nearest first, honouring a limit; moving a driver across cells updates the index",
+    "A ride request reserves the nearest available driver atomically, so concurrent requests never double-book a driver",
+    "Trips follow a state machine (offered, accepted, arrived, in progress, completed, cancelled); illegal transitions are rejected and only the assigned driver may act",
+    "Declining re-offers to the next nearest driver; running out of drivers cancels the trip and frees the rider",
+    "Cancellation is free until a driver accepts, afterwards the rider is charged a fee; cancelled and completed trips free the driver",
+    "A rider can have only one active trip",
+    "Fare is base plus distance plus time with a minimum, scaled by a surge multiplier locked at request time",
+    "Surge rises when open requests in the pickup zone exceed available drivers nearby, and is capped",
+    "No drivers within the radius raises a clear failure and leaves no residue",
+    "Concurrent requests and an accept versus cancel race stay consistent"
+  ],
+  "notes": "Three cooperating pieces. GeoGrid is a uniform-cell index (about 1.1 km cells) answering radius queries by scanning only the cells that cover the search box and then filtering by exact haversine distance. Driver holds an AtomicReference state (OFFLINE, AVAILABLE, RESERVED, ON_TRIP); matching walks candidates nearest first and claims one with compare-and-set AVAILABLE to RESERVED, which is the single point that prevents double booking, so the grid can be a stale hint rather than a lock-protected truth. Trip owns a validated state machine; accept versus cancel is arbitrated by whichever transition lands first on the trip, and the loser leaves the driver consistent by releasing in terms of the driver's current state. Pricing is a strategy interface (per city or vehicle class) with a standard base plus per km plus per minute policy and demand over supply surge, quoted at request time and locked on the trip; money is in integer cents. Thread safety: no global lock; CAS on drivers, a monitor per Trip, concurrent maps, and a synchronized grid whose critical sections are tiny. At scale the grid shards by city or geohash prefix and the location stream goes through a message bus.",
+  "tradeoffs": [
+    "A uniform grid is simple and fast but uneven in dense versus sparse areas; quadtrees, geohash with variable precision or S2 cells adapt better",
+    "Treating the grid as a hint and the driver CAS as truth avoids cross-structure locking at the cost of occasionally skipping a stale candidate",
+    "Offering to one driver at a time is simple and fair but slower than broadcasting to several; production often offers to a small ranked batch with a timeout",
+    "Surge from live demand over supply is responsive but can oscillate; real systems smooth it over time windows and zones",
+    "Straight-line distance ranks drivers cheaply; ETA from a routing service is more accurate but costs a call per candidate"
+  ],
+  "concepts": [
+    {
+      "id": "geo-index",
+      "title": "Geo index choice",
+      "question": "How do you find the nearest available drivers among millions of moving points?",
+      "notes": "Scanning all drivers does not scale.",
+      "reference": "Partition space into cells (geohash, S2, H3 or a uniform grid) and index drivers by cell, so a query reads the target cell and its neighbours, then ranks by exact distance. Keep the index in memory (Redis GEO or a custom service) sharded by region, since it is updated every few seconds per driver."
+    },
+    {
+      "id": "double-booking",
+      "title": "Preventing double booking",
+      "question": "Two riders request at once and the same driver is nearest to both. What happens?",
+      "notes": "A race on one driver record.",
+      "reference": "Make claiming a driver an atomic conditional write: compare-and-set AVAILABLE to RESERVED (or a Redis SETNX / DB conditional update). Only one request wins; the other moves to the next candidate. Reservation also needs a timeout so a silent driver is released."
+    },
+    {
+      "id": "trip-state-machine",
+      "title": "Trip state machine",
+      "question": "Why model the trip as an explicit state machine?",
+      "notes": "Many actors, retries and races.",
+      "reference": "Riders, drivers, timers and support all mutate a trip concurrently. An explicit table of allowed transitions, enforced atomically, makes illegal actions fail fast, makes retries idempotent and gives races (accept versus cancel) a single arbiter. It also gives a clean audit trail and event stream."
+    },
+    {
+      "id": "surge-pricing",
+      "title": "Surge pricing",
+      "question": "How do you price when demand exceeds supply?",
+      "notes": "Both economics and stability.",
+      "reference": "Compute a multiplier per zone from open requests over available drivers in rolling windows, cap it and smooth it. Quote and lock it on the trip so the rider sees a stable price; the multiplier steers supply toward busy zones and damps demand."
+    },
+    {
+      "id": "location-ingest",
+      "title": "Location ingestion at scale",
+      "question": "Millions of drivers send GPS updates every few seconds. How do you ingest them?",
+      "notes": "Write-heavy, loss tolerant.",
+      "reference": "Stream updates over a message bus into region-sharded in-memory indexes; only the latest position matters so older ones may drop. Persist trails asynchronously for analytics. Throttle by movement or speed, and use TTLs so crashed drivers age out of the index."
+    }
+  ],
+  "thinkItThrough": {
+    "The nearest driver never answers. How do you avoid the rider waiting forever?": [
+      "Reservation has a timeout that releases the driver",
+      "Re-offer to the next candidate, excluding drivers already tried",
+      "After a bounded number of attempts fail the request cleanly"
+    ],
+    "A rider cancels at the exact moment the driver taps accept. What guarantees a consistent outcome?": [
+      "Both go through the same trip state transition; exactly one wins",
+      "The loser must not leave the driver stuck reserved or on trip",
+      "Fees depend on the state observed at the moment of the winning transition"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "geo-query",
+      "file": "GeoGrid.java",
+      "startLine": 29,
+      "endLine": 66,
+      "label": "Grid update, remove and radius query"
+    },
+    {
+      "id": "request-match",
+      "file": "RideService.java",
+      "startLine": 57,
+      "endLine": 95,
+      "label": "Request a ride and CAS-reserve the nearest driver"
+    },
+    {
+      "id": "accept-decline",
+      "file": "RideService.java",
+      "startLine": 97,
+      "endLine": 121,
+      "label": "Accept and decline"
+    },
+    {
+      "id": "state-machine",
+      "file": "TripState.java",
+      "startLine": 8,
+      "endLine": 34,
+      "label": "Trip state machine"
+    }
+  ]
+}
