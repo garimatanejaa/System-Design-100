@@ -5,7 +5,7 @@ export const MAX_SNIPPET_LINES = 80;
 
 /** Cut an inclusive 1-based line range out of source. Throws if the range is invalid. */
 export function cutSnippet(source: string, ref: SnippetRef): { code: string; lines: number } {
-  const all = source.split("\n");
+  const all = source.split(/\r?\n/);
   if (all.length && all[all.length - 1] === "") all.pop();
   const { startLine: s, endLine: e } = ref;
   if (!Number.isInteger(s) || !Number.isInteger(e) || s < 1 || e < s || e > all.length) {
@@ -63,7 +63,7 @@ export function autoSnippets(file: string, source: string): SnippetRef[] {
 
 /** Like autoSnippets, but also reports code that could not be placed in any 20-80 line chunk. */
 export function autoSnippetsWithSkipped(file: string, source: string): { snippets: SnippetRef[]; skipped: SkippedRange[] } {
-  const lines = source.split("\n");
+  const lines = source.split(/\r?\n/);
   const { open, close } = braceDeltas(lines);
   const skipped: SkippedRange[] = [];
 
@@ -211,7 +211,7 @@ export function validateMeta(meta: unknown, fileLines?: Record<string, number>, 
         if (len === undefined) p.push(`${tag} references unknown file ${o.file}`);
         else if ((b as number) > len) p.push(`${tag} (${String(o.id)}) ends at line ${b}, beyond ${o.file} length ${len}`);
         else if (sources && typeof sources[o.file] === "string") {
-          const first = sources[o.file].split("\n")[(a as number) - 1] ?? "";
+          const first = sources[o.file].split(/\r?\n/)[(a as number) - 1] ?? "";
           if (/^\s*(\*|\}|$)/.test(first)) p.push(`${tag} (${String(o.id)}) starts mid-construct at ${o.file}:${a} ("${first.trim()}")`);
         }
       }
