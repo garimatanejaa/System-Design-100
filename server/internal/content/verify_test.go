@@ -2,12 +2,12 @@ package content
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"archetype/server/internal/store"
 )
@@ -152,5 +152,48 @@ func TestSourceHashStable(t *testing.T) {
 	if SourceHash(a) != SourceHash(b) || SourceHash(a) == SourceHash(tmpQuestion("y")) {
 		t.Fatal("hash not stable/sensitive")
 	}
-	_ = fmt.Sprint()
+}
+
+func TestVerifyBigOutputIsCapped(t *testing.T) {
+	needJDK(t)
+	// ~5 MB on stdout, then a failing assertion: the failure must still be reported, with bounded text.
+	body := `StringBuilder sb = new StringBuilder(); for (int i = 0; i < 1000; i++) sb.append("0123456789"); String line = sb.toString();
+		for (int i = 0; i < 500; i++) System.out.println(line);
+		System.err.println("boom-err"); assert false : "late";`
+	ok, errs := VerifyQuestion(tmpQuestion(demoSrc(body)))
+	if ok || !strings.Contains(joined(errs), "boom-err") || len(joined(errs)) > 4*maxCapturedOut {
+		t.Fatalf("ok=%v len=%d", ok, len(joined(errs)))
+	}
+	// big output but success passes normally
+	ok, errs = VerifyQuestion(tmpQuestion(demoSrc(`String line = "x".repeat(10000); for (int i = 0; i < 500; i++) System.out.println(line);`)))
+	if !ok {
+		t.Fatal(errs)
+	}
+	// truncation marker appears when stdout alone is the only message
+	ok, errs = VerifyQuestion(tmpQuestion(demoSrc(`String line = "x".repeat(10000); for (int i = 0; i < 500; i++) System.out.println(line); System.exit(3);`)))
+	if ok || !strings.Contains(joined(errs), "output truncated") {
+		t.Fatalf("ok=%v", ok)
+	}
+}
+
+func TestVerifyTimeoutKillsProcessGroup(t *testing.T) {
+	needJDK(t)
+	old := javaTimeout
+	javaTimeout = 3 * time.Second
+	defer func() { javaTimeout = old }()
+	marker := filepath.Join(t.TempDir(), "child-survived")
+	// The Demo spawns a shell child that would create the marker after 6 s, then sleeps forever.
+	body := `try { new ProcessBuilder("sh", "-c", "sleep 6; touch ` + marker + `").start(); Thread.sleep(600000); } catch (Exception e) { throw new RuntimeException(e); }`
+	start := time.Now()
+	ok, errs := VerifyQuestion(tmpQuestion(demoSrc(body)))
+	if ok || !strings.Contains(joined(errs), "timed out") {
+		t.Fatalf("ok=%v errs=%v", ok, errs)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Fatalf("took %s", d)
+	}
+	time.Sleep(4 * time.Second)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("child outlived the timeout")
+	}
 }

@@ -335,8 +335,8 @@ func TestSQLEscaping(t *testing.T) {
 	cases := map[string]string{
 		"plain":    `'plain'`,
 		"it's":     `'it''s'`,
-		"a\nb":     `'a'||char(10)||'b'`,
-		"\r\nEND;": `char(13)||char(10)||'END;'`,
+		"a\nb":     `CAST(X'610A62' AS TEXT)`,
+		"\r\nEND;": `CAST(X'0D0A454E443B' AS TEXT)`,
 		"":         `''`,
 	}
 	for in, want := range cases {
@@ -368,5 +368,52 @@ func TestSQLEscaping(t *testing.T) {
 	got, err := st2.GetQuestion(context.Background(), "q99-tmp")
 	if err != nil || got.Title != q.Title || got.JavaFiles[0].Source != q.JavaFiles[0].Source {
 		t.Fatalf("err=%v got=%+v", err, got)
+	}
+}
+
+func TestLargeSourceSeedRoundTrip(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("package archetype.q42;\n\npublic class Demo {\n")
+	for i := 0; i < 1600; i++ {
+		fmt.Fprintf(&sb, "    static int f%d(int x) { return x + %d; } // it's line %d\n", i, i, i)
+	}
+	sb.WriteString("    public static void main(String[] args) {\n        System.out.println(\"OK\");\n    }\n}\n")
+	// two snippets exercise the code/html columns with multi-line values
+	q := store.Question{
+		ID: "q42-big", N: 42, Title: "Big", Category: "c", PlaybookSection: "s", Notes: "line1\nEnd\nline3",
+		Requirements: []byte(`["r"]`), Tradeoffs: []byte(`["t"]`), Concepts: []store.Concept{}, Think: []store.ThinkPrompt{},
+		JavaFiles: []store.JavaFile{{Path: "Demo.java", Source: sb.String()}},
+		Snippets:  []store.Snippet{{ID: "a", File: "Demo.java", Label: "A", StartLine: 3, EndLine: 40}, {ID: "b", File: "Demo.java", Label: "B", StartLine: 100, EndLine: 140}},
+	}
+	built, err := BuildSnippets(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Snippets = built
+	db := filepath.Join(t.TempDir(), "big.db")
+	st, err := store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutQuestion(context.Background(), q); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	before := exportJSON(t, db)
+	sqlPath := filepath.Join(t.TempDir(), "seed.sql")
+	mustCLI(t, "export-sql", db, sqlPath)
+	fresh := filepath.Join(t.TempDir(), "fresh.db")
+	mustCLI(t, "seed", fresh, sqlPath)
+	after := exportJSON(t, fresh)
+	for k := range before {
+		if before[k] != after[k] {
+			t.Fatalf("%s differs", k)
+		}
+	}
+	st2, _ := store.Open(fresh)
+	defer st2.Close()
+	got, err := st2.GetQuestion(context.Background(), "q42-big")
+	if err != nil || got.JavaFiles[0].Source != sb.String() || len(got.Snippets) != 2 || got.Snippets[0].HTML == "" {
+		t.Fatalf("err=%v", err)
 	}
 }
