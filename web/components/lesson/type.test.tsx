@@ -142,3 +142,32 @@ describe("StatsHud", () => {
     expect(screen.getByTestId("hud-time").textContent).toBe("00:02");
   });
 });
+
+describe("TypeStep extras", () => {
+  it("keystrokes after completion do not change the stopped run", () => {
+    render(<TypeStep problem={one} />);
+    typeAll("abcdefgh");
+    const acc = screen.getByTestId("hud-acc").textContent;
+    fireEvent.change(box(), { target: { value: "abcdefg" } });
+    fireEvent.change(box(), { target: { value: "abcdefgX" } });
+    expect(screen.getByTestId("hud-acc").textContent).toBe(acc);
+  });
+  it("switching snippets via dots resets the run", () => {
+    render(<TypeStep problem={problem} />);
+    fireEvent.change(box(), { target: { value: "Q" } });
+    expect(screen.getByTestId("hud-acc").textContent).toBe("0%");
+    fireEvent.click(screen.getByLabelText(/^Snippet 2/));
+    expect(screen.getByTestId("hud-acc").textContent).toBe("100%");
+    expect(screen.getByTestId("hud-time").textContent).toBe("00:00");
+  });
+  it("Tab indent counts as one keystroke", () => {
+    const tab = { ...one, snippets: [mk("s1", "\tab")] } as Problem;
+    render(<TypeStep problem={tab} />);
+    fireEvent.keyDown(box(), { key: "Tab" });
+    fireEvent.change(box(), { target: { value: "\ta" } });
+    // 2 keystrokes so far, both correct
+    expect(screen.getByTestId("hud-acc").textContent).toBe("100%");
+    fireEvent.change(box(), { target: { value: "\taX" } });
+    expect(screen.getByTestId("hud-acc").textContent).toBe("67%");
+  });
+});

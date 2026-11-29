@@ -86,6 +86,8 @@ describe("LessonView", () => {
     localStorage.setItem(PROGRESS_KEY, JSON.stringify({ "q1-x": { done: ["learn", "type"], skipped: [], snippets: [] } }));
     render(<LessonView problem={plain} initialStep="recall" next={{ id: "q2", title: "Next Q" }} />);
     expect(screen.queryByText(/question complete/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /reveal reference/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Recalled" }));
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect(screen.getAllByText(/question complete/i)).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
@@ -107,5 +109,22 @@ describe("LessonView", () => {
     expect(nodes()).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect(nodes()[1].getAttribute("aria-current")).toBe("step");
+  });
+
+  it("type step: no Continue until all snippets typed; enabled when pre-typed", () => {
+    const mkS = (id: string, code: string) => ({ id, label: id, code, lines: 1, chars: code.length, file: "A.java",
+      html: `<pre class="shiki"><code><span class="line"><span>${code}</span></span></code></pre>` });
+    const p = { ...base, snippets: [mkS("s1", "ab")] } as unknown as Problem;
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ "q1-x": { done: ["learn"], skipped: [], snippets: [] } }));
+    render(<LessonView problem={p} />);
+    expect(screen.queryByRole("button", { name: /^continue$/i })).toBeNull();
+    const ta = screen.getByLabelText("Type the snippet here");
+    fireEvent.change(ta, { target: { value: "a" } });
+    fireEvent.change(ta, { target: { value: "ab" } });
+    expect(screen.getAllByRole("button", { name: /^continue$/i }).length).toBeGreaterThan(0);
+    cleanup();
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ "q1-x": { done: ["learn"], skipped: [], snippets: ["s1"] } }));
+    render(<LessonView problem={p} />);
+    expect(screen.getAllByRole("button", { name: /^continue$/i }).length).toBeGreaterThan(0);
   });
 });
