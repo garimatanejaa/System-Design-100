@@ -142,10 +142,22 @@ function SnippetTyper({ problem, index, onNav }: { problem: Problem; index: numb
           onChange={(e) => tryChange(e.target.value)}
           onPaste={(e) => e.preventDefault()}
           onDrop={(e) => e.preventDefault()}
+          onSelect={(e) => {
+            // Typing is append-only (plus Backspace): keep the real caret at the end, matching the ghost caret.
+            const t = e.currentTarget;
+            const n = t.value.length;
+            if (t.selectionStart !== n || t.selectionEnd !== n) t.setSelectionRange(n, n);
+          }}
           onKeyDown={(e) => {
+            if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", "Delete"].includes(e.key)) {
+              e.preventDefault();
+              return;
+            }
             if (e.key === "Escape") {
               e.preventDefault();
               e.currentTarget.blur();
+            // Tab is captured only when "Tab indents" is on. When off it is deliberately NOT
+            // intercepted so keyboard users can move focus out of the textarea (accessibility).
             } else if (e.key === "Tab" && tabIndents && !e.shiftKey) {
               e.preventDefault();
               tryChange(value + "\t");
