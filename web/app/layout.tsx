@@ -4,6 +4,7 @@ import { Geist } from "next/font/google";
 import { Header } from "../components/Header";
 import { SITE } from "../lib/site";
 import "./globals.css";
+import "./highlight.css";
 
 const sans = Geist({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 

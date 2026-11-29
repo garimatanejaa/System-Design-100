@@ -7,7 +7,7 @@ import type { Problem } from "../lib/data";
 
 const code = "int a = 1;\nint b = 2;";
 const html =
-  '<pre class="shiki"><code><span class="line"><span style="--shiki-dark:#f00">int</span><span> a = 1;</span></span>\n<span class="line"><span>int b = 2;</span></span></code></pre>';
+  '<pre class="hl"><code><span class="kt">int</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span><span class="w">\n</span><span class="kt">int</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="p">;</span></code></pre>';
 const problem = {
   id: "q01-x", n: 1, title: "T", category: "c", playbookSection: "Sec A", requirements: [], notes: "", tradeoffs: [],
   concepts: [], thinkItThrough: { "Why?": ["a"] },
@@ -141,25 +141,50 @@ describe("TypingPane extras", () => {
   });
 });
 
-describe("buildGhost with real Shiki output", () => {
-  it("keeps one span per char aligned with code", async () => {
+describe("buildGhost with chroma output", () => {
+  const spansOf = (h: string) => [...new DOMParser().parseFromString(h, "text/html").querySelectorAll("span[data-s]")];
+
+  it("emits one span per code point with UTF-16 offsets, keeping token classes", async () => {
     const { buildGhost } = await import("./TypingPane");
-    // Static fixture shaped like Shiki's dual-theme output (Shiki cannot load its WASM under jsdom, and the
-    // generated problems.json is gitignored). Includes entity-escaped < > & and a tab, as real output does.
-    const code = 'int f(int x) {\n\treturn x < 3 && x > 1 ? 1 : 0;\n}';
-    const tok = (t: string) => `<span style="--shiki-light:#8839ef;--shiki-dark:#cba6f7">${t}</span>`;
+    // Shaped like the Go API's chroma output: entities for < > & and a double quote, a tab, `w` whitespace spans, an astral char.
+    const code = 'if (a < b && c > "x\u{1F600}") {\n\treturn;\n}';
     const html =
-      '<pre class="shiki shiki-themes catppuccin-latte catppuccin-mocha" style="--shiki-light-bg:#eff1f5;--shiki-dark-bg:#1e1e2e" tabindex="0"><code>' +
-      `<span class="line">${tok("int")}<span> f(</span>${tok("int")}<span> x) {</span></span>\n` +
-      `<span class="line"><span>\t</span>${tok("return")}<span> x </span><span>&#x3C;</span><span> 3 &#x26;&#x26; x </span><span>></span><span> 1 ? 1 : 0;</span></span>\n` +
-      '<span class="line"><span>}</span></span></code></pre>';
-    const s = { code, html };
-    const doc = new DOMParser().parseFromString(buildGhost(s.code, s.html), "text/html");
-    const spans = [...doc.querySelectorAll("span[data-s]")];
-    expect(spans.map((x) => x.textContent).join("")).toBe(s.code);
-    expect(doc.querySelector(".shiki")).toBeTruthy();
+      '<pre class="hl"><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">a</span><span class="w"> </span>' +
+      '<span class="o">&lt;</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>' +
+      '<span class="n">c</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="s">&#34;x\u{1F600}&#34;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">\n\t</span>' +
+      '<span class="k">return</span><span class="p">;</span><span class="w">\n</span><span class="p">}</span></code></pre>';
+    const out = buildGhost(code, html);
+    const doc = new DOMParser().parseFromString(out, "text/html");
+    const spans = spansOf(out);
+    const cps = [...code];
+    expect(spans.length).toBe(cps.length);
+    let off = 0;
+    spans.forEach((sp, i) => {
+      expect(sp.textContent).toBe(cps[i]);
+      expect(Number(sp.getAttribute("data-s"))).toBe(off);
+      expect(code.slice(off, off + cps[i].length)).toBe(cps[i]);
+      off += cps[i].length;
+    });
+    expect(spans.map((x) => x.textContent).join("")).toBe(code);
+    expect(doc.querySelector("pre.hl > code")).toBeTruthy();
+    expect(doc.querySelector("span.k > span[data-s]")?.textContent).toBe("i");
+    expect(doc.querySelector("span.s > span[data-s]")?.textContent).toBe('"');
+    expect(spans.some((x) => x.textContent === "\t")).toBe(true);
+    expect(spans.some((x) => x.textContent === "\u{1F600}")).toBe(true);
   });
 
+  it("falls back to plain per-char spans when the html text differs from the code", async () => {
+    const { buildGhost } = await import("./TypingPane");
+    const out = buildGhost("a<b", '<pre class="hl"><code><span class="k">zzz</span></code></pre>');
+    const spans = spansOf(out);
+    expect(spans.map((x) => x.textContent).join("")).toBe("a<b");
+    expect(spans.map((x) => x.getAttribute("data-s"))).toEqual(["0", "1", "2"]);
+    expect(out).toContain('<pre class="hl">');
+    expect(out).not.toContain("k");
+  });
+});
+
+describe("TypingPane callbacks", () => {
   it("onKeystroke fires per typed char (incl. later deleted); onComplete once; hideNav", () => {
     const ks: boolean[] = [];
     const done = vi.fn();

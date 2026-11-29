@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"archetype/server/internal/highlight"
 	"archetype/server/internal/store"
 )
 
@@ -22,6 +23,7 @@ const cliUsage = `usage:
   archetypectl new <n> <slug> <dir>
   archetypectl export-sql <db> <file>
   archetypectl seed <db> <file>
+  archetypectl css <file>
 flags may appear in any position; "--" ends flag parsing`
 
 // errUsage is returned for malformed command lines.
@@ -169,6 +171,16 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) error {
 			fmt.Fprintf(out, "wrote %s\n", pos[1])
 			return nil
 		})
+	case "css":
+		pos, _, err := parseArgs(rest)
+		if err != nil || len(pos) != 1 {
+			return orUsage(err)
+		}
+		if err := os.WriteFile(pos[0], []byte(highlight.CSS()), 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "wrote highlight css to %s\n", pos[0])
+		return nil
 	case "seed":
 		pos, _, err := parseArgs(rest)
 		if err != nil || len(pos) != 2 {

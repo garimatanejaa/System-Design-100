@@ -12,7 +12,7 @@ vi.mock("canvas-confetti", () => ({ default: (...a: unknown[]) => confettiFn(...
 
 const mk = (id: string, code: string) => ({
   id, label: id, code, lines: 1, chars: code.length, file: "A.java",
-  html: `<pre class="shiki"><code><span class="line"><span>${code}</span></span></code></pre>`,
+  html: `<pre class="hl"><code><span class="w">${code}</span></code></pre>`,
 });
 const problem = {
   id: "q1-x", n: 1, title: "T", category: "c", playbookSection: "S", requirements: [], notes: "", tradeoffs: [],
