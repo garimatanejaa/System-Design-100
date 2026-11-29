@@ -162,3 +162,19 @@ describe("validateMeta start-line sanity", () => {
     expect(validateMeta(ok, { "A.java": n }, { "A.java": src })).toEqual([]);
   });
 });
+
+describe("CRLF sources", () => {
+  const crlf = Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\r\n") + "\r\n";
+  it("autoSnippets ignores carriage returns", () => {
+    const body = ["class A {", ...Array.from({ length: 22 }, (_, i) => `  int f${i};`), "}"];
+    const a = autoSnippets("A.java", body.join("\r\n") + "\r\n");
+    const b = autoSnippets("A.java", body.join("\n") + "\n");
+    expect(a).toEqual(b);
+    expect(a.length).toBe(1);
+  });
+  it("cutSnippet strips carriage returns", () => {
+    const r = cutSnippet(crlf, { id: "x", file: "A.java", startLine: 2, endLine: 4, label: "x" });
+    expect(r.code).toBe("line 2\nline 3\nline 4");
+    expect(r.code).not.toContain("\r");
+  });
+});
