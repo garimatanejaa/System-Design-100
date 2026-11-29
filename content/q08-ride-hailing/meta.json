@@ -74,6 +74,433 @@
       "Fees depend on the state observed at the moment of the winning transition"
     ]
   },
+  "design": {
+    "overview": "Drivers stream locations into a geo grid. A ride request queries the grid for the nearest drivers, then claims one with a compare-and-set from AVAILABLE to RESERVED, so two concurrent requests can never get the same driver. The Trip then moves through a validated state machine (offer, accept, arrive, start, complete) and the pricing policy computes surge from open requests versus nearby drivers and the final fare in integer cents.",
+    "schema": {
+      "tables": [
+        {
+          "name": "drivers",
+          "purpose": "Driver identity and the authoritative availability state that the reservation CAS runs against.",
+          "columns": [
+            {
+              "name": "driver_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "state",
+              "type": "varchar(16)",
+              "key": "index",
+              "note": "OFFLINE, AVAILABLE, RESERVED or ON_TRIP"
+            },
+            {
+              "name": "state_version",
+              "type": "bigint",
+              "note": "Bumped on every transition; the CAS predicate is state + version"
+            },
+            {
+              "name": "last_lat",
+              "type": "double"
+            },
+            {
+              "name": "last_lng",
+              "type": "double"
+            },
+            {
+              "name": "updated_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "trips",
+          "purpose": "One row per ride with its lifecycle state and the settled fare.",
+          "columns": [
+            {
+              "name": "trip_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "rider_id",
+              "type": "bigint",
+              "key": "index",
+              "note": "At most one non-terminal trip per rider"
+            },
+            {
+              "name": "driver_id",
+              "type": "bigint",
+              "key": "fk",
+              "note": "Null until a driver is reserved; cleared on decline"
+            },
+            {
+              "name": "state",
+              "type": "varchar(16)",
+              "key": "index",
+              "note": "OFFERED, ACCEPTED, ARRIVED, IN_PROGRESS, COMPLETED or CANCELLED"
+            },
+            {
+              "name": "pickup_lat",
+              "type": "double"
+            },
+            {
+              "name": "pickup_lng",
+              "type": "double"
+            },
+            {
+              "name": "dropoff_lat",
+              "type": "double"
+            },
+            {
+              "name": "dropoff_lng",
+              "type": "double"
+            },
+            {
+              "name": "surge",
+              "type": "decimal(3,2)",
+              "note": "Multiplier frozen at request time"
+            },
+            {
+              "name": "fare_cents",
+              "type": "bigint",
+              "note": "Minor units; set at completion"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "trip_declines",
+          "purpose": "Drivers who declined a trip, so re-offers skip them.",
+          "columns": [
+            {
+              "name": "trip_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with driver_id"
+            },
+            {
+              "name": "driver_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "declined_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "driver_locations",
+          "purpose": "Hot geo index of available drivers: cell key to driver ids, held in Redis (GEO or a grid keyed by cell) and rebuilt from heartbeats.",
+          "columns": [
+            {
+              "name": "cell_key",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Grid cell id derived from lat/lng at 0.01 degree (about 1.1 km)"
+            },
+            {
+              "name": "driver_id",
+              "type": "bigint",
+              "key": "fk",
+              "note": "Member of the cell set"
+            },
+            {
+              "name": "lat",
+              "type": "double"
+            },
+            {
+              "name": "lng",
+              "type": "double"
+            },
+            {
+              "name": "seen_at",
+              "type": "timestamp",
+              "note": "TTL evicts drivers who stop sending heartbeats"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "trips",
+          "to": "drivers",
+          "kind": "1-n",
+          "label": "a driver serves many trips over time"
+        },
+        {
+          "from": "trip_declines",
+          "to": "trips",
+          "kind": "1-n",
+          "label": "a trip can be declined by several drivers"
+        },
+        {
+          "from": "driver_locations",
+          "to": "drivers",
+          "kind": "1-1",
+          "label": "latest position of an available driver"
+        }
+      ],
+      "enums": [
+        {
+          "name": "DriverState",
+          "usedBy": "Driver, RideService",
+          "values": [
+            {
+              "name": "OFFLINE",
+              "meaning": "Not accepting rides; the driver may toggle online"
+            },
+            {
+              "name": "AVAILABLE",
+              "meaning": "In the geo grid and eligible to be reserved"
+            },
+            {
+              "name": "RESERVED",
+              "meaning": "Claimed by the CAS for one trip offer, removed from the grid"
+            },
+            {
+              "name": "ON_TRIP",
+              "meaning": "Accepted the trip and is driving it"
+            }
+          ]
+        },
+        {
+          "name": "TripState",
+          "usedBy": "Trip, RideService",
+          "values": [
+            {
+              "name": "OFFERED",
+              "meaning": "A driver is reserved and has not answered; cancelling is free"
+            },
+            {
+              "name": "ACCEPTED",
+              "meaning": "Driver accepted and is heading to pickup; rider cancel incurs a fee"
+            },
+            {
+              "name": "ARRIVED",
+              "meaning": "Driver is at the pickup point"
+            },
+            {
+              "name": "IN_PROGRESS",
+              "meaning": "Ride under way; cannot be cancelled"
+            },
+            {
+              "name": "COMPLETED",
+              "meaning": "Terminal: fare settled and driver released"
+            },
+            {
+              "name": "CANCELLED",
+              "meaning": "Terminal: rider or driver cancelled, or no driver was left to offer"
+            }
+          ]
+        }
+      ],
+      "storageNote": "Trips and drivers sit in a relational or Spanner-style store sharded by city (or geo cell prefix) because matching never crosses a city; driver state changes use a versioned conditional update so the CAS survives across processes. The live driver locations are not durable data: they live in an in-memory geo index (Redis or a purpose-built grid service) sharded by city and cell prefix, fed by driver heartbeats with a TTL."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "rider",
+          "label": "Rider app",
+          "kind": "client"
+        },
+        {
+          "id": "driverapp",
+          "label": "Driver app",
+          "kind": "client",
+          "note": "Sends location heartbeats, accepts or declines"
+        },
+        {
+          "id": "dispatch",
+          "label": "RideService (dispatch)",
+          "kind": "service",
+          "note": "Match, reserve, trip orchestration"
+        },
+        {
+          "id": "grid",
+          "label": "Geo grid index",
+          "kind": "cache",
+          "note": "Cell to available drivers; a hint, not the truth"
+        },
+        {
+          "id": "driverdb",
+          "label": "Driver state store",
+          "kind": "store",
+          "note": "Authoritative state with CAS"
+        },
+        {
+          "id": "tripdb",
+          "label": "Trip store",
+          "kind": "store",
+          "note": "Trip lifecycle and fares"
+        },
+        {
+          "id": "pricing",
+          "label": "Pricing policy",
+          "kind": "service",
+          "note": "Surge and fare (cents)"
+        },
+        {
+          "id": "push",
+          "label": "Push notifications",
+          "kind": "external",
+          "note": "Offer delivery to the driver app"
+        }
+      ],
+      "edges": [
+        {
+          "from": "driverapp",
+          "to": "dispatch",
+          "label": "location / accept / decline"
+        },
+        {
+          "from": "dispatch",
+          "to": "grid",
+          "label": "update / nearby"
+        },
+        {
+          "from": "rider",
+          "to": "dispatch",
+          "label": "request / cancel"
+        },
+        {
+          "from": "dispatch",
+          "to": "driverdb",
+          "label": "CAS AVAILABLE to RESERVED"
+        },
+        {
+          "from": "dispatch",
+          "to": "pricing",
+          "label": "surge, fare"
+        },
+        {
+          "from": "dispatch",
+          "to": "tripdb",
+          "label": "persist trip transitions"
+        },
+        {
+          "from": "dispatch",
+          "to": "push",
+          "label": "send offer"
+        },
+        {
+          "from": "push",
+          "to": "driverapp",
+          "label": "offer"
+        },
+        {
+          "from": "dispatch",
+          "to": "rider",
+          "label": "trip + state"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Request a ride",
+          "steps": [
+            {
+              "from": "rider",
+              "to": "dispatch",
+              "text": "Rider requests a trip; a rider with an active trip is rejected"
+            },
+            {
+              "from": "dispatch",
+              "to": "grid",
+              "text": "Query nearby drivers around pickup, nearest first by haversine"
+            },
+            {
+              "from": "dispatch",
+              "to": "pricing",
+              "text": "Surge from open requests in the pickup cell versus drivers nearby"
+            },
+            {
+              "from": "dispatch",
+              "to": "driverdb",
+              "text": "Try CAS AVAILABLE to RESERVED on each candidate until one wins"
+            },
+            {
+              "from": "dispatch",
+              "to": "tripdb",
+              "text": "Trip is stored in OFFERED with the reserved driver"
+            },
+            {
+              "from": "dispatch",
+              "to": "push",
+              "text": "Offer is pushed to the reserved driver"
+            },
+            {
+              "from": "dispatch",
+              "to": "rider",
+              "text": "Rider gets the trip, or NoDriverAvailable if no CAS won"
+            }
+          ]
+        },
+        {
+          "name": "Accept and finish",
+          "steps": [
+            {
+              "from": "driverapp",
+              "to": "dispatch",
+              "text": "Driver accepts; the trip machine allows OFFERED to ACCEPTED"
+            },
+            {
+              "from": "dispatch",
+              "to": "driverdb",
+              "text": "CAS RESERVED to ON_TRIP; failure means the reservation was lost"
+            },
+            {
+              "from": "dispatch",
+              "to": "tripdb",
+              "text": "ARRIVED then IN_PROGRESS transitions are validated and persisted"
+            },
+            {
+              "from": "dispatch",
+              "to": "pricing",
+              "text": "On completion fare is computed from distance, minutes and frozen surge"
+            },
+            {
+              "from": "dispatch",
+              "to": "grid",
+              "text": "Driver is released to AVAILABLE and re-indexed at the drop-off"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Compare-and-set reservation",
+        "kind": "concurrency",
+        "where": "Driver, RideService",
+        "why": "Many riders see the same nearest driver; transition(AVAILABLE, RESERVED) is an atomic CAS so exactly one request wins and double booking is impossible without a global lock. Stale grid entries just fail the CAS.",
+        "alternative": "A global or per-city lock around matching, which serialises dispatch and becomes the bottleneck."
+      },
+      {
+        "name": "State machine",
+        "kind": "behavioral",
+        "where": "TripState, Trip",
+        "why": "Each TripState declares exactly which states may follow, so accept-versus-cancel races and illegal jumps are rejected in one place (canGoTo).",
+        "alternative": "Scattered if-checks on a status string, which let races produce impossible trips."
+      },
+      {
+        "name": "Strategy (PricingPolicy)",
+        "kind": "behavioral",
+        "where": "PricingPolicy, StandardPricing",
+        "why": "Surge and fare rules differ by city and vehicle class; swapping the policy leaves dispatch untouched.",
+        "alternative": "Pricing constants inside RideService."
+      },
+      {
+        "name": "Spatial grid index",
+        "kind": "structural",
+        "where": "GeoGrid",
+        "why": "A radius query touches only the few cells covering the search box instead of every driver; exact haversine then sorts the candidates.",
+        "alternative": "Scan all drivers (O(N)) or a geohash/quadtree, which add complexity the city-sharded grid does not need."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "geo-query",
