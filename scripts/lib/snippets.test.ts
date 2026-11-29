@@ -152,7 +152,7 @@ describe("autoSnippetsWithSkipped", () => {
 
 describe("validateMeta start-line sanity", () => {
   it("rejects a snippet starting at a comment tail, brace or blank line", () => {
-    const src = ["/**", " * doc", " */", "class A {", "}", "", ...Array(30).fill("int x;")].join("\n");
+    const src = ["/**", " * doc", " */", "class A {", "}", "", ...Array(30).fill("int x;")].map((l, i) => (i === 20 ? "}" : l)).join("\n");
     const n = src.split("\n").length;
     for (const start of [3, 5, 6]) {
       const m = goodMeta(); m.snippets = [ref({ startLine: start, endLine: start + 20 })];
@@ -176,5 +176,38 @@ describe("CRLF sources", () => {
     const r = cutSnippet(crlf, { id: "x", file: "A.java", startLine: 2, endLine: 4, label: "x" });
     expect(r.code).toBe("line 2\nline 3\nline 4");
     expect(r.code).not.toContain("\r");
+  });
+});
+
+describe("validateMeta declaration boundaries", () => {
+  const mk = (lines: string[], start: number, end: number) => {
+    const src = lines.join("\n");
+    const m = goodMeta(); m.snippets = [ref({ startLine: start, endLine: end })];
+    return validateMeta(m, { "A.java": lines.length }, { "A.java": src }).join("\n");
+  };
+  const pad = (first: string, n = 22) => [first, ...Array(n - 2).fill("    int y = 0;"), "}"];
+  it("accepts valid declaration starts", () => {
+    const starts = [
+      "public class A {", "final class A<T> extends B<T> {", "public sealed interface A permits B {", "enum A {", "record A(int x) {",
+      "@FunctionalInterface", "/**", "/*", "// note", "    @Override", "    public static <T extends Comparable<T>> List<T> f(int x) {",
+      "    private final Map<String, List<Integer>> m = new HashMap<>();", "    A(int x) {", "    public A(int x) {", "    abstract void f();",
+      "    int[] arr = new int[3];", "    synchronized void f() {", "    default void f() {",
+    ];
+    for (const s of starts) expect(mk(pad(s), 1, 22), s).toBe("");
+  });
+  it("rejects statement starts", () => {
+    for (const s of ["        this.x = y;", "        return x;", "        foo(x);", "        x = 1;", "        if (x) {", "        else {", "        throw e;", "        } else {", " * cont", "", "    )"]) {
+      expect(mk(pad(s), 1, 22), JSON.stringify(s)).toContain("starts");
+    }
+  });
+  it("rejects a last line that is not a closing brace", () => {
+    const l = pad("public class A {"); l[21] = "    int z = 1;";
+    const out = mk(l, 1, 22);
+    expect(out).toContain("s1");
+    expect(out).toContain("A.java:22");
+    expect(out).toContain("closing brace");
+    const b = pad("public class A {"); b[21] = "";
+    expect(mk(b, 1, 22)).toContain("closing brace");
+    expect(mk(pad("public class A {"), 1, 22)).toBe("");
   });
 });

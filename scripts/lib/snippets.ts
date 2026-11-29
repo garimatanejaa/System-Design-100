@@ -153,6 +153,20 @@ export function autoSnippetsWithSkipped(file: string, source: string): { snippet
   };
 }
 
+const MODS = "(?:(?:public|private|protected|static|final|abstract|synchronized|native|default|sealed|non-sealed|transient|volatile|strictfp)\\s+)*";
+const NOT_TYPE = "(?!(?:return|throw|new|else|break|continue|case|yield|assert|if|for|while|do|switch|try|catch|finally)\\b)";
+const DECL = new RegExp(`^${MODS}(?:<[^()]*?>\\s+)?${NOT_TYPE}[\\w.$?]+(?:<[^()]*)?(?:\\[\\])*\\s+\\w+\\s*(?:[(=;{<,]|$|(?:extends|implements|permits|throws)\\b)`);
+const CTOR = new RegExp(`^(?:(?:public|private|protected)\\s+)?[A-Z]\\w*\\s*\\(`);
+
+/** True when a source line plausibly starts a class/member declaration, annotation, or comment. */
+export function isDeclarationStart(line: string): boolean {
+  const t = line.trim();
+  if (t === "") return false;
+  if (t.startsWith("@") || t.startsWith("/*") || t.startsWith("//")) return true;
+  if (/^(package|import)\s/.test(t)) return true;
+  return DECL.test(t) || CTOR.test(t);
+}
+
 const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
@@ -211,8 +225,11 @@ export function validateMeta(meta: unknown, fileLines?: Record<string, number>, 
         if (len === undefined) p.push(`${tag} references unknown file ${o.file}`);
         else if ((b as number) > len) p.push(`${tag} (${String(o.id)}) ends at line ${b}, beyond ${o.file} length ${len}`);
         else if (sources && typeof sources[o.file] === "string") {
-          const first = sources[o.file].split(/\r?\n/)[(a as number) - 1] ?? "";
-          if (/^\s*(\*|\}|$)/.test(first)) p.push(`${tag} (${String(o.id)}) starts mid-construct at ${o.file}:${a} ("${first.trim()}")`);
+          const srcLines = sources[o.file].split(/\r?\n/);
+          const first = srcLines[(a as number) - 1] ?? "";
+          const last = (srcLines[(b as number) - 1] ?? "").trim();
+          if (!isDeclarationStart(first)) p.push(`${tag} (${String(o.id)}) starts mid-construct at ${o.file}:${a} ("${first.trim()}"); must start at a declaration, annotation or comment start`);
+          if (last !== "}") p.push(`${tag} (${String(o.id)}) must end on a closing brace at ${o.file}:${b} (found "${last}")`);
         }
       }
     });
