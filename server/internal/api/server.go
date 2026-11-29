@@ -39,6 +39,7 @@ func New(cfg Config, st *store.Store) http.Handler {
 	mux.HandleFunc("GET /api/questions/{id}", s.get)
 	mux.HandleFunc("GET /api/highlight.css", s.css)
 	if cfg.AdminToken != "" {
+		mux.HandleFunc("GET /api/admin/questions/{id}", s.admin(s.adminGet))
 		mux.HandleFunc("PUT /api/admin/questions/{id}", s.admin(s.put))
 		mux.HandleFunc("DELETE /api/admin/questions/{id}", s.admin(s.del))
 	}

@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"archetype/server/internal/content"
 	"archetype/server/internal/store"
@@ -660,4 +661,112 @@ func TestConceptsHeaders(t *testing.T) {
 	if r2 := do(h, "GET", "/api/concepts", nil, map[string]string{"If-None-Match": tag}); r2.Code != 304 || r2.Body.Len() != 0 {
 		t.Errorf("want 304 got %d", r2.Code)
 	}
+}
+
+func TestAdminGetRequiresAuth(t *testing.T) {
+	h, _ := setup(t)
+	path := "/api/admin/questions/q01-url-shortener"
+	for _, hdr := range []map[string]string{nil, {"Authorization": "Bearer wrong"}, {"Authorization": "Basic " + token}} {
+		if r := do(h, "GET", path, nil, hdr); r.Code != 401 {
+			t.Errorf("hdr %v: %d", hdr, r.Code)
+		}
+	}
+	r := do(h, "GET", path, nil, adminHdr())
+	if r.Code != 200 || r.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d cc=%q", r.Code, r.Header().Get("Cache-Control"))
+	}
+	m := decode(t, r.Body.Bytes()).(map[string]any)
+	for _, k := range []string{"id", "n", "title", "category", "playbookSection", "requirements", "notes", "tradeoffs", "concepts", "thinkItThrough", "snippets", "javaFiles"} {
+		if _, ok := m[k]; !ok {
+			t.Errorf("missing key %s", k)
+		}
+	}
+	if jf := m["javaFiles"].([]any); len(jf) == 0 || jf[0].(map[string]any)["source"] == "" {
+		t.Error("javaFiles empty")
+	}
+	if sn := m["snippets"].([]any)[0].(map[string]any); sn["code"] != nil || sn["html"] != nil {
+		t.Errorf("snippets must be refs only: %v", sn)
+	}
+}
+
+func TestAdminGetNotFoundAndDisabled(t *testing.T) {
+	h, _ := setup(t)
+	if r := do(h, "GET", "/api/admin/questions/q99-nope", nil, adminHdr()); r.Code != 404 {
+		t.Errorf("unknown: %d", r.Code)
+	}
+	if r := do(h, "GET", "/api/admin/questions/BAD", nil, adminHdr()); r.Code != 400 {
+		t.Errorf("bad id: %d", r.Code)
+	}
+	h2 := api(newStore(t, true), Config{})
+	if r := do(h2, "GET", "/api/admin/questions/q01-url-shortener", nil, adminHdr()); r.Code != 404 {
+		t.Errorf("disabled: %d", r.Code)
+	}
+}
+
+// GET admin -> PUT admin must leave every stored question identical, including
+// think-prompt order and the raw design blob.
+func TestAdminGetPutRoundTrip(t *testing.T) {
+	h, st := setup(t)
+	idx, err := st.ListIndex(context.Background(), true, "")
+	if err != nil || len(idx) == 0 {
+		t.Fatal(err)
+	}
+	sawDesign := false
+	for _, e := range idx {
+		before, err := st.GetQuestion(context.Background(), e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sawDesign = sawDesign || len(before.Design) > 0
+		publicBefore := do(h, "GET", "/api/questions/"+e.ID, nil, nil).Body.String()
+		g := do(h, "GET", "/api/admin/questions/"+e.ID, nil, adminHdr())
+		if g.Code != 200 {
+			t.Fatalf("%s get %d", e.ID, g.Code)
+		}
+		if p := do(h, "PUT", "/api/admin/questions/"+e.ID, g.Body.Bytes(), adminHdr()); p.Code != 200 {
+			t.Fatalf("%s put %d %s", e.ID, p.Code, p.Body)
+		}
+		after, err := st.GetQuestion(context.Background(), e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before.UpdatedAt, after.UpdatedAt = time.Time{}, time.Time{} // PUT legitimately bumps it
+		if !reflect.DeepEqual(compactRaw(before), compactRaw(after)) {
+			bj, _ := json.Marshal(before)
+			aj, _ := json.Marshal(after)
+			i := 0
+			for i < len(bj) && i < len(aj) && bj[i] == aj[i] {
+				i++
+			}
+			t.Errorf("%s: stored question changed by GET->PUT at %d\nbefore ...%s\nafter  ...%s", e.ID, i, bj[max(0, i-60):min(len(bj), i+60)], aj[max(0, i-60):min(len(aj), i+60)])
+		}
+		if publicAfter := do(h, "GET", "/api/questions/"+e.ID, nil, nil).Body.String(); publicAfter != publicBefore {
+			t.Errorf("%s: public JSON changed", e.ID)
+		}
+		if again := do(h, "GET", "/api/admin/questions/"+e.ID, nil, adminHdr()); again.Body.String() != g.Body.String() {
+			t.Errorf("%s: admin GET not stable", e.ID)
+		}
+	}
+	if !sawDesign {
+		t.Error("no seed question had a design blob; round trip not exercised")
+	}
+}
+
+// compactRaw strips insignificant whitespace from the raw JSON blobs: the
+// editable JSON is indented, so stored bytes may differ in whitespace only.
+// Key order, values and prompt order are still compared exactly.
+func compactRaw(q store.Question) store.Question {
+	c := func(r json.RawMessage) json.RawMessage {
+		var b bytes.Buffer
+		if len(r) == 0 || json.Compact(&b, r) != nil {
+			return r
+		}
+		return b.Bytes()
+	}
+	q.Requirements, q.Tradeoffs, q.Design = c(q.Requirements), c(q.Tradeoffs), c(q.Design)
+	q.Think = append([]store.ThinkPrompt(nil), q.Think...)
+	for i := range q.Think {
+		q.Think[i].Hints = c(q.Think[i].Hints)
+	}
+	return q
 }

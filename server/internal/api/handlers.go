@@ -179,6 +179,33 @@ func (s *server) put(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
+// adminGet serves the editable shape (the JSON PUT accepts), including
+// javaFiles, so GET -> PUT round-trips unchanged.
+func (s *server) adminGet(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !idRe.MatchString(id) {
+		errJSON(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	q, err := s.st.GetQuestion(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		errJSON(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	b, err := content.EditableJSON(q)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	w.Write(b)
+}
+
 func (s *server) del(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !idRe.MatchString(id) {
