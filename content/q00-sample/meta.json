@@ -18,7 +18,7 @@
   ],
   "thinkItThrough": { "How would you bound the history?": ["Ring buffer", "Evict oldest on overflow"] },
   "snippets": [
-    { "id": "greeter-core", "file": "Greeter.java", "startLine": 9, "endLine": 52, "label": "Greeter class" },
+    { "id": "greeter-core", "file": "Greeter.java", "startLine": 7, "endLine": 52, "label": "Greeter class" },
     { "id": "demo-main", "file": "Demo.java", "startLine": 5, "endLine": 35, "label": "Demo main" }
   ]
 }

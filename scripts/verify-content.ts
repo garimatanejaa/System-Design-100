@@ -31,12 +31,14 @@ function checkMeta(dir: string, files: string[]): string[] {
     return [`meta.json is not valid JSON: ${errText(e)}`];
   }
   const fileLines: Record<string, number> = {};
+  const sources: Record<string, string> = {};
   for (const f of files) {
-    const n = readFileSync(f, "utf8").split("\n");
+    sources[basename(f)] = readFileSync(f, "utf8");
+    const n = sources[basename(f)].split("\n");
     if (n[n.length - 1] === "") n.pop();
     fileLines[basename(f)] = n.length;
   }
-  return validateMeta(meta, fileLines).map((p) => `meta.json: ${p}`);
+  return validateMeta(meta, fileLines, sources).map((p) => `meta.json: ${p}`);
 }
 
 export async function verifyQuestion(dir: string): Promise<VerifyResult> {

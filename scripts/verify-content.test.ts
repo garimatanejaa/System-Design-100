@@ -65,3 +65,14 @@ describe("verifyQuestion meta validation", () => {
     expect(r.errors.join("\n")).toContain("beyond");
   });
 });
+
+describe("verifyQuestion snippet start line", () => {
+  it("fails when a snippet starts on a closing comment line", async () => {
+    const src = demo("") + "/*\n * a\n */\n" + Array.from({ length: 30 }, (_, i) => `// c${i}`).join("\n") + "\n";
+    const dir = makeQuestion({ "Demo.java": src });
+    const snippets = [{ id: "x", file: "Demo.java", startLine: 5, endLine: 25, label: "l" }];
+    const base = { id: "q99-tmp", n: 99, title: "t", category: "c", playbookSection: "s", requirements: [], notes: "n", tradeoffs: [], concepts: [], thinkItThrough: {} };
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...base, snippets }));
+    expect((await verifyQuestion(dir)).errors.join("\n")).toContain("mid-construct");
+  });
+});
