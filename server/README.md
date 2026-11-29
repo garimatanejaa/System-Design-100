@@ -23,6 +23,9 @@ question as a folder, then pushes it into a database.
 archetypectl new <n> <slug> <dir>        # scaffold <dir>/qNN-slug/{meta.json,src/Demo.java}
 archetypectl pull [--force] <db> <id> <dir>   # database -> <dir>/<id>/ (meta.json + src/*.java)
 archetypectl push <db> <dir>             # folder -> database (parses, highlights, validates)
+archetypectl check <dir>                 # verify ONE question folder offline (javac + Demo + static rules)
+archetypectl pull [--force] --remote [<url>] <id> <dir>   # live server -> <dir>/<id>/ (admin API)
+archetypectl push --remote [<url>] <dir> # folder -> live server (validates locally first)
 archetypectl verify <db> [id...]         # compile and run every solution, validate metadata
 archetypectl import <contentDir> <db>    # bulk push of many question folders
 archetypectl export-json [--public] <db> <outDir>   # problems.json + index.json
@@ -30,7 +33,33 @@ archetypectl export-sql <db> <file>      # regenerate seed/seed.sql
 archetypectl seed <db> <file>            # apply a seed script to an empty database
 ```
 
-Typical edit: `pull`, change files, `push`, `verify`. To refresh the committed
+## Remote authoring (the live server)
+
+The deployed API is the source of truth, so edit it directly. Set the server
+and the admin token once per shell (the token is read from the environment,
+never from a flag, and is never printed):
+
+```
+export ARCHETYPE_URL=https://<your-service>.up.railway.app
+export ADMIN_TOKEN=<the server's ADMIN_TOKEN>
+
+archetypectl new 31 my-question ./work     # scaffold ./work/q31-my-question
+# edit meta.json and src/*.java
+archetypectl check ./work/q31-my-question  # javac + Demo + static validation, offline
+archetypectl push --remote ./work/q31-my-question   # validate locally, then PUT to the server
+
+archetypectl pull --remote q07-rate-limiter ./work  # fetch an existing question to edit
+```
+
+`--remote <url>` overrides `ARCHETYPE_URL`; flags may appear anywhere. Plain
+`http://` is accepted only for localhost; redirects are not followed; requests
+time out after 30 s. When the server rejects a push (HTTP 400) its list of
+problems is printed. The admin read route is `GET /api/admin/questions/{id}`
+(bearer auth, `Cache-Control: no-store`); it returns exactly the JSON the admin
+`PUT` accepts, so GET then PUT leaves a question unchanged. Deployment steps
+are in `docs/deploy-railway.md`.
+
+Typical local edit: `pull`, change files, `push`, `verify`. To refresh the committed
 seed, make the change in a database and run
 `archetypectl export-sql <db> server/seed/seed.sql`; `go test ./...` compares the
 seed against `testdata/golden/` and CI re-verifies every question in it.
