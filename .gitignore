@@ -6,3 +6,5 @@ tmp
 .tmp
 *.class
 web/public/data
+.vitest
+web/next-env.d.ts
