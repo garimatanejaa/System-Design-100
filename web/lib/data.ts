@@ -2,7 +2,20 @@ import type { Problem, IndexEntry } from "../../scripts/build-content";
 
 import type { Design, DesignTable, DesignColumn, DesignRelation, DesignEnum, DesignPattern, ArchNode, ArchEdge, ArchFlow, ArchFlowStep, NodeKind } from "../../scripts/lib/schema";
 
-import { fetchAllProblems, fetchIndex } from "./api";
+import { fetchIndex } from "./api";
+
+/** A concept plus the identity of the problem it belongs to (from `/api/concepts`). */
+export interface ConceptRef {
+  problemId: string;
+  problemTitle: string;
+  problemN: number;
+  id: string;
+  title: string;
+  question: string;
+  notes: string;
+  reference: string;
+  readFirst?: string;
+}
 
 export type { Problem, IndexEntry, Design, DesignTable, DesignColumn, DesignRelation, DesignEnum, DesignPattern, ArchNode, ArchEdge, ArchFlow, ArchFlowStep, NodeKind };
 
@@ -15,4 +28,3 @@ export const visibleEntries = <T extends { n: number }>(entries: T[]): T[] => en
 
 /** Thin wrappers over the API client (cached). */
 export const loadIndex = (): Promise<IndexEntry[]> => fetchIndex().then(visibleEntries);
-export const loadProblems = (): Promise<Problem[]> => fetchAllProblems().then(visibleEntries);

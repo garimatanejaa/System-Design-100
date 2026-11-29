@@ -437,6 +437,40 @@ func (s *Store) ListIndex(ctx context.Context, includeHidden bool, q string) ([]
 	return out, rows.Err()
 }
 
+// ConceptRef is a concept together with its owning question's identity.
+type ConceptRef struct {
+	ProblemID    string `json:"problemId"`
+	ProblemTitle string `json:"problemTitle"`
+	ProblemN     int    `json:"problemN"`
+	Concept
+}
+
+// ListConcepts returns every concept ordered by question n, then concept order, in one query.
+func (s *Store) ListConcepts(ctx context.Context, includeHidden bool) ([]ConceptRef, error) {
+	query := `SELECT q.id, q.title, q.n, c.id, c.title, c.question, c.notes, c.reference, c.read_first
+		FROM concepts c JOIN questions q ON q.id = c.question_id
+		WHERE (? = 1 OR q.hidden = 0)
+		ORDER BY q.n, q.id, c.ord`
+	flag := 0
+	if includeHidden {
+		flag = 1
+	}
+	rows, err := s.db.QueryContext(ctx, query, flag)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ConceptRef{}
+	for rows.Next() {
+		var x ConceptRef
+		if err := rows.Scan(&x.ProblemID, &x.ProblemTitle, &x.ProblemN, &x.ID, &x.Title, &x.Question, &x.Notes, &x.Reference, &x.ReadFirst); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 // DeleteQuestion removes a question and (via cascade) all its child rows.
 func (s *Store) DeleteQuestion(ctx context.Context, id string) error {
 	return s.immediate(ctx, func(c *sql.Conn) error {

@@ -66,6 +66,17 @@ func (s *server) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// concepts serves every concept with its question's identity, for cross-problem browse.
+func (s *server) concepts(w http.ResponseWriter, r *http.Request) {
+	out, err := s.st.ListConcepts(r.Context(), r.URL.Query().Get("hidden") == "1")
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	writeJSON(w, http.StatusOK, out)
+}
+
 // get serves any stored question by id, hidden ones included: hidden only
 // affects the list endpoint.
 func (s *server) get(w http.ResponseWriter, r *http.Request) {
