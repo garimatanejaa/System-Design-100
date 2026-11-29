@@ -224,28 +224,22 @@
       ],
       "relations": [
         {
-          "from": "file_versions",
-          "to": "files",
+          "from": "files",
+          "to": "file_versions",
           "kind": "1-n",
           "label": "a file has an immutable version history"
         },
         {
-          "from": "version_chunks",
-          "to": "file_versions",
+          "from": "file_versions",
+          "to": "version_chunks",
           "kind": "1-n",
           "label": "a version is an ordered chunk list"
         },
         {
-          "from": "version_chunks",
-          "to": "chunks",
-          "kind": "n-n",
-          "label": "chunks are shared across files and versions"
-        },
-        {
-          "from": "change_log",
-          "to": "files",
-          "kind": "n-n",
-          "label": "log entries name changed paths"
+          "from": "chunks",
+          "to": "version_chunks",
+          "kind": "1-n",
+          "label": "a chunk is shared by many version entries"
         }
       ],
       "enums": [],
@@ -397,7 +391,7 @@
     "patterns": [
       {
         "name": "Content-defined chunking",
-        "kind": "structural",
+        "kind": "distributed",
         "where": "Chunker",
         "why": "A gear rolling hash cuts where the content says so, so inserting bytes near the start moves only nearby boundaries and later chunks keep their hash and dedup; fixed-size chunks would all shift.",
         "alternative": "Fixed-size blocks, which re-upload the whole tail after any insertion."
@@ -410,10 +404,10 @@
         "alternative": "Per-file blob copies, or mark-and-sweep GC, which is costly at scale."
       },
       {
-        "name": "Optimistic concurrency (version CAS)",
+        "name": "Optimistic concurrency (version check)",
         "kind": "concurrency",
         "where": "SyncServer, VersionConflictException, FileVersion",
-        "why": "Devices edit offline, so a commit carries the expected version and is rejected if the file moved on; no locks are held across the network and no edit is silently overwritten.",
+        "why": "Devices edit offline, so a commit carries the expected version and is rejected by a version equality check made under the server's synchronized commit (not a hardware CAS) if the file moved on; no locks are held across the network and no edit is silently overwritten.",
         "alternative": "Pessimistic file locks, which block offline devices and leak when a device dies."
       },
       {

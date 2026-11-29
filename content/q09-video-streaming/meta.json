@@ -188,20 +188,20 @@
       ],
       "relations": [
         {
-          "from": "renditions",
-          "to": "videos",
+          "from": "videos",
+          "to": "renditions",
           "kind": "1-n",
           "label": "a video has a ladder of renditions"
         },
         {
-          "from": "resume_positions",
-          "to": "videos",
-          "kind": "n-n",
-          "label": "users resume many videos"
+          "from": "videos",
+          "to": "resume_positions",
+          "kind": "1-n",
+          "label": "a video has a resume row per user"
         },
         {
-          "from": "view_counts",
-          "to": "videos",
+          "from": "videos",
+          "to": "view_counts",
           "kind": "1-n",
           "label": "counter stripes per video"
         }

@@ -129,7 +129,7 @@
             {
               "name": "kind",
               "type": "varchar(8)",
-              "note": "INSERT, DELETE or NOOP"
+              "note": "Stores Op.Kind: INSERT, DELETE or NOOP"
             },
             {
               "name": "pos",
@@ -177,14 +177,14 @@
       ],
       "relations": [
         {
-          "from": "doc_ops",
-          "to": "documents",
+          "from": "documents",
+          "to": "doc_ops",
           "kind": "1-n",
           "label": "a document has an ordered op log"
         },
         {
-          "from": "doc_members",
-          "to": "documents",
+          "from": "documents",
+          "to": "doc_members",
           "kind": "1-n",
           "label": "a document has many collaborators"
         }
@@ -205,24 +205,6 @@
             {
               "name": "NOOP",
               "meaning": "A delete whose target was already deleted by a concurrent op; kept so revision numbering stays dense"
-            }
-          ]
-        },
-        {
-          "name": "OpKind",
-          "usedBy": "doc_ops.kind",
-          "values": [
-            {
-              "name": "INSERT",
-              "meaning": "Persisted form of Op.Kind.INSERT"
-            },
-            {
-              "name": "DELETE",
-              "meaning": "Persisted form of Op.Kind.DELETE"
-            },
-            {
-              "name": "NOOP",
-              "meaning": "Persisted form of Op.Kind.NOOP"
             }
           ]
         }
@@ -399,7 +381,7 @@
       },
       {
         "name": "Op as tagged record",
-        "kind": "behavioral",
+        "kind": "structural",
         "where": "Op, Kind",
         "why": "A single immutable record with an INSERT/DELETE/NOOP kind makes transform a small total function and lets NOOP represent a delete that lost the race without breaking revision numbering.",
         "alternative": "A class per op type with double dispatch, which spreads the transform matrix across many files."

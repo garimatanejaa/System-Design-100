@@ -77,6 +77,27 @@
     "schema": {
       "tables": [
         {
+          "name": "users",
+          "purpose": "Account holders; both authors and followers.",
+          "columns": [
+            {
+              "name": "user_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "handle",
+              "type": "varchar(32)",
+              "key": "unique"
+            },
+            {
+              "name": "follower_count",
+              "type": "int",
+              "note": "Denormalised; crossing the celebrity threshold switches the author to pull-on-read"
+            }
+          ]
+        },
+        {
           "name": "posts",
           "purpose": "Source of truth for every post; ids are time-sortable (Snowflake style) so id order approximates creation order.",
           "columns": [
@@ -176,22 +197,40 @@
       ],
       "relations": [
         {
-          "from": "follows",
+          "from": "users",
           "to": "posts",
-          "kind": "n-n",
-          "label": "follower reads posts of followed authors"
+          "kind": "1-n",
+          "label": "a user authors many posts"
         },
         {
-          "from": "post_likes",
-          "to": "posts",
+          "from": "users",
+          "to": "follows",
+          "kind": "1-n",
+          "label": "follower side of an edge"
+        },
+        {
+          "from": "users",
+          "to": "follows",
+          "kind": "1-n",
+          "label": "author side of an edge"
+        },
+        {
+          "from": "posts",
+          "to": "post_likes",
           "kind": "1-n",
           "label": "a post has many likes"
         },
         {
-          "from": "home_timeline",
-          "to": "posts",
-          "kind": "n-n",
-          "label": "timeline entries point at posts"
+          "from": "users",
+          "to": "home_timeline",
+          "kind": "1-n",
+          "label": "each user owns one bounded timeline of entries"
+        },
+        {
+          "from": "posts",
+          "to": "home_timeline",
+          "kind": "1-n",
+          "label": "a post is pushed into many timelines"
         }
       ],
       "enums": [

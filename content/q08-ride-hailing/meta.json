@@ -194,19 +194,19 @@
         },
         {
           "name": "driver_locations",
-          "purpose": "Hot geo index of available drivers: cell key to driver ids, held in Redis (GEO or a grid keyed by cell) and rebuilt from heartbeats.",
+          "purpose": "Hot geo index of available drivers: cell key to driver ids, held in Redis (GEO or a grid keyed by cell) and rebuilt from heartbeats. Composite key (cell_key, driver_id): a cell holds many drivers, each driver is in one cell.",
           "columns": [
             {
               "name": "cell_key",
               "type": "bigint",
               "key": "pk",
-              "note": "Grid cell id derived from lat/lng at 0.01 degree (about 1.1 km)"
+              "note": "Grid cell id at 0.01 degree (about 1.1 km); composite pk with driver_id"
             },
             {
               "name": "driver_id",
               "type": "bigint",
-              "key": "fk",
-              "note": "Member of the cell set"
+              "key": "pk",
+              "note": "Composite pk with cell_key; also references drivers.driver_id"
             },
             {
               "name": "lat",
@@ -226,20 +226,20 @@
       ],
       "relations": [
         {
-          "from": "trips",
-          "to": "drivers",
+          "from": "drivers",
+          "to": "trips",
           "kind": "1-n",
           "label": "a driver serves many trips over time"
         },
         {
-          "from": "trip_declines",
-          "to": "trips",
+          "from": "trips",
+          "to": "trip_declines",
           "kind": "1-n",
           "label": "a trip can be declined by several drivers"
         },
         {
-          "from": "driver_locations",
-          "to": "drivers",
+          "from": "drivers",
+          "to": "driver_locations",
           "kind": "1-1",
           "label": "latest position of an available driver"
         }
