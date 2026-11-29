@@ -40,7 +40,10 @@ func main() {
 func run() error {
 	addr := listenAddr()
 	dbPath := env("DB_PATH", "./archetype.db")
-	seed := env("SEED_SQL", "./seed/seed.sql")
+	seed, seedExplicit := os.LookupEnv("SEED_SQL")
+	if seed == "" {
+		seed, seedExplicit = "./seed/seed.sql", false
+	}
 	var origins []string
 	for _, o := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
 		if o = strings.TrimSpace(o); o != "" {
@@ -58,9 +61,12 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	seeded, err := content.SeedFromSQL(ctx, st, seed)
+	seeded, err := content.SeedFromSQL(ctx, st, seed, seedExplicit)
 	if err != nil {
 		return err
+	}
+	if empty, err := st.IsEmpty(ctx); err == nil && empty {
+		log.Printf("WARNING: empty catalogue: no seed file applied (seed=%s)", seed)
 	}
 	log.Printf("config addr=%s db=%s seed=%s seeded=%v origins=%v admin=%v", addr, dbPath, seed, seeded, origins, token != "")
 

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -414,7 +416,7 @@ func TestSeedOnEmptyOnce(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	script := filepath.Join(dir, "seed.sql")
-	if ran, err := content.SeedFromSQL(ctx, st, filepath.Join(dir, "missing.sql")); ran || err != nil {
+	if ran, err := content.SeedFromSQL(ctx, st, filepath.Join(dir, "missing.sql"), false); ran || err != nil {
 		t.Fatalf("missing file: %v %v", ran, err)
 	}
 	sql := `INSERT INTO questions (id, n, title, category, playbook_section, notes, hidden, requirements, tradeoffs, updated_at)
@@ -422,7 +424,7 @@ VALUES ('q50-seeded', 50, 'Seeded', 'c', 'p', 'n', 0, '[]', '[]', '2026-01-01T00
 	if err := os.WriteFile(script, []byte(sql), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ran, err := content.SeedFromSQL(ctx, st, script)
+	ran, err := content.SeedFromSQL(ctx, st, script, false)
 	if err != nil || !ran {
 		t.Fatalf("first seed: %v %v", ran, err)
 	}
@@ -434,7 +436,7 @@ VALUES ('q50-seeded', 50, 'Seeded', 'c', 'p', 'n', 0, '[]', '[]', '2026-01-01T00
 	if err := st.PutQuestion(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	if ran, err := content.SeedFromSQL(ctx, st, script); ran || err != nil {
+	if ran, err := content.SeedFromSQL(ctx, st, script, false); ran || err != nil {
 		t.Fatalf("re-seed: %v %v", ran, err)
 	}
 	if _, err := st.GetQuestion(ctx, "q50-seeded"); err == nil {
@@ -449,4 +451,135 @@ func putBodyQuestion(t *testing.T) store.Question {
 		t.Fatal(err)
 	}
 	return qs[len(qs)-1]
+}
+
+const seedInsert = `INSERT INTO questions (id, n, title, category, playbook_section, notes, hidden, requirements, tradeoffs, updated_at)
+VALUES ('%s', %d, 'T', 'c', 'p', 'n', 0, '[]', '[]', '2026-01-01T00:00:00Z');`
+
+func writeSeed(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "seed.sql")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestSeedRequiredMissingFails(t *testing.T) {
+	st := newStore(t, false)
+	ran, err := content.SeedFromSQL(context.Background(), st, filepath.Join(t.TempDir(), "nope.sql"), true)
+	if ran || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("%v %v", ran, err)
+	}
+}
+
+func TestSeedBadScriptRollsBack(t *testing.T) {
+	st := newStore(t, false)
+	ctx := context.Background()
+	bad := fmt.Sprintf(seedInsert, "q60-a", 60) + "\nINSERT INTO no_such_table VALUES (1);"
+	ran, err := content.SeedFromSQL(ctx, st, writeSeed(t, bad), false)
+	if ran || err == nil {
+		t.Fatalf("%v %v", ran, err)
+	}
+	if empty, _ := st.IsEmpty(ctx); !empty {
+		t.Fatal("partial seed left rows behind")
+	}
+}
+
+func TestSeedMultiStatement(t *testing.T) {
+	st := newStore(t, false)
+	ctx := context.Background()
+	two := fmt.Sprintf(seedInsert, "q61-a", 61) + "\n" + fmt.Sprintf(seedInsert, "q62-b", 62) + "\n"
+	ran, err := content.SeedFromSQL(ctx, st, writeSeed(t, two), false)
+	if err != nil || !ran {
+		t.Fatalf("%v %v", ran, err)
+	}
+	idx, _ := st.ListIndex(ctx, true, "")
+	if len(idx) != 2 {
+		t.Fatalf("want 2 rows, got %d", len(idx))
+	}
+}
+
+func TestSeedRejectsOwnTransaction(t *testing.T) {
+	st := newStore(t, false)
+	ctx := context.Background()
+	for _, wrap := range []string{"BEGIN;\n%s\nCOMMIT;", "begin transaction;\n%s", "%s\ncommit;"} {
+		body := fmt.Sprintf(wrap, fmt.Sprintf(seedInsert, "q63-a", 63))
+		ran, err := content.SeedFromSQL(ctx, st, writeSeed(t, body), false)
+		if ran || err == nil || !strings.Contains(err.Error(), "transaction") {
+			t.Errorf("%q: %v %v", wrap, ran, err)
+		}
+	}
+	if empty, _ := st.IsEmpty(ctx); !empty {
+		t.Fatal("rows leaked")
+	}
+}
+
+func TestSecurityHeadersAndAuthParsing(t *testing.T) {
+	h, st := setup(t)
+	for _, p := range []string{"/api/health", "/api/questions", "/api/highlight.css", "/api/questions/q99-nope", "/api/nothing"} {
+		if r := do(h, "GET", p, nil, nil); r.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: missing nosniff", p)
+		}
+	}
+	if r := do(h, "PUT", "/api/admin/questions/q01-url-shortener", nil, nil); r.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Error("admin: missing nosniff")
+	}
+	body := putBody(t, st, "q01-url-shortener", nil)
+	for _, a := range []string{"bearer " + token, "BEARER   " + token, "Bearer  " + token} {
+		hdr := map[string]string{"Authorization": a, "Content-Type": "application/json"}
+		if r := do(h, "PUT", "/api/admin/questions/q01-url-shortener", body, hdr); r.Code != 200 {
+			t.Errorf("%q: %d", a, r.Code)
+		}
+	}
+	for _, a := range []string{"Basic " + token, "Bearer", "Bearer " + token + " x", "Bearer" + token, "Token " + token} {
+		hdr := map[string]string{"Authorization": a, "Content-Type": "application/json"}
+		if r := do(h, "PUT", "/api/admin/questions/q01-url-shortener", body, hdr); r.Code != 401 {
+			t.Errorf("%q: %d", a, r.Code)
+		}
+	}
+}
+
+func TestPutTrailingDataRejected(t *testing.T) {
+	h, st := setup(t)
+	body := append(putBody(t, st, "q01-url-shortener", nil), []byte(` {"x":1}`)...)
+	if r := do(h, "PUT", "/api/admin/questions/q01-url-shortener", body, adminHdr()); r.Code != 400 {
+		t.Fatalf("%d", r.Code)
+	}
+}
+
+func TestETagWildcardAndHead(t *testing.T) {
+	h, _ := setup(t)
+	p := "/api/questions/q01-url-shortener"
+	if r := do(h, "GET", p, nil, map[string]string{"If-None-Match": "*"}); r.Code != 304 {
+		t.Errorf("*: %d", r.Code)
+	}
+	g := do(h, "GET", p, nil, nil)
+	hd := do(h, "HEAD", p, nil, nil)
+	if hd.Code != 200 || hd.Body.Len() != 0 || hd.Header().Get("ETag") != g.Header().Get("ETag") {
+		t.Errorf("head: %d len=%d", hd.Code, hd.Body.Len())
+	}
+	if r := do(h, "HEAD", p, nil, map[string]string{"If-None-Match": g.Header().Get("ETag")}); r.Code != 304 {
+		t.Errorf("head inm: %d", r.Code)
+	}
+}
+
+func TestNoCredentialedCORS(t *testing.T) {
+	h, _ := setup(t)
+	pre := map[string]string{"Origin": origin, "Access-Control-Request-Method": "PUT"}
+	for _, r := range []*httptest.ResponseRecorder{
+		do(h, "GET", "/api/health", nil, map[string]string{"Origin": origin}),
+		do(h, "OPTIONS", "/api/admin/questions/q01-x", nil, pre),
+	} {
+		if _, ok := r.Header()["Access-Control-Allow-Credentials"]; ok {
+			t.Error("Allow-Credentials must not be set")
+		}
+	}
+}
+
+func TestHiddenReadableByID(t *testing.T) {
+	h, _ := setup(t)
+	if r := do(h, "GET", "/api/questions/q00-sample", nil, nil); r.Code != 200 {
+		t.Errorf("%d", r.Code)
+	}
 }
