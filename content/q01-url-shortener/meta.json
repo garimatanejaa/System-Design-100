@@ -150,16 +150,10 @@
       ],
       "relations": [
         {
-          "from": "click_counts",
-          "to": "short_urls",
+          "from": "short_urls",
+          "to": "click_counts",
           "kind": "1-1",
           "label": "one counter row per code"
-        },
-        {
-          "from": "id_blocks",
-          "to": "short_urls",
-          "kind": "1-n",
-          "label": "leased ids become codes after scrambling"
         }
       ],
       "enums": [],
@@ -345,7 +339,7 @@
         "kind": "creational",
         "where": "CounterCodeGenerator, Base62",
         "why": "Sequential ids would make codes guessable and enumerable. An odd multiplier modulo 2^41 is invertible, so scrambled codes never collide yet look random and stay within 7 characters.",
-        "alternative": "Hashing the URL: shorter to reason about but collisions need handling and the same URL cannot get distinct codes."
+        "alternative": "Hash the long URL (truncated MD5/SHA): truncation causes collisions that need retry logic, and the same URL always maps to one code, which breaks per-link TTL, click counts and custom aliases. A counter plus scramble is collision-free by construction."
       }
     ]
   },

@@ -210,10 +210,10 @@
       ],
       "relations": [
         {
-          "from": "expenses",
-          "to": "users",
+          "from": "users",
+          "to": "expenses",
           "kind": "1-n",
-          "label": "payer pays many expenses"
+          "label": "pays (payer_id)"
         },
         {
           "from": "expenses",
@@ -222,22 +222,34 @@
           "label": "split into per-user shares"
         },
         {
-          "from": "expense_shares",
-          "to": "users",
+          "from": "users",
+          "to": "expense_shares",
           "kind": "1-n",
-          "label": "user owes shares"
+          "label": "owes a share"
         },
         {
-          "from": "debts",
-          "to": "users",
-          "kind": "n-n",
-          "label": "debtor and creditor are users"
+          "from": "users",
+          "to": "debts",
+          "kind": "1-n",
+          "label": "owes (debtor_id)"
         },
         {
-          "from": "settlements",
-          "to": "users",
-          "kind": "n-n",
-          "label": "payer and payee are users"
+          "from": "users",
+          "to": "debts",
+          "kind": "1-n",
+          "label": "is owed (creditor_id)"
+        },
+        {
+          "from": "users",
+          "to": "settlements",
+          "kind": "1-n",
+          "label": "pays (from_user)"
+        },
+        {
+          "from": "users",
+          "to": "settlements",
+          "kind": "1-n",
+          "label": "receives (to_user)"
         }
       ],
       "enums": [
