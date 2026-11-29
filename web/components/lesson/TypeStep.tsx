@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Problem } from "../../lib/data";
 import { TypingPane } from "../TypingPane";
 import { accuracy, elapsedMs, getBest, newRun, recordKeystroke, saveBest, stopRun, wpm, type Best, type Run } from "../../lib/stats";
@@ -8,7 +8,7 @@ import { burst } from "../../lib/confetti";
 import { StatsHud } from "./StatsHud";
 import { ResultCard, type TypeResult } from "./ResultCard";
 
-export function TypeStep({ problem, onComplete }: { problem: Problem; onComplete?: () => void }) {
+export function TypeStep({ problem, onComplete, onAllTyped }: { problem: Problem; onComplete?: () => void; onAllTyped?: () => void }) {
   const snippets = problem.snippets;
   const [index, setIndex] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -22,6 +22,13 @@ export function TypeStep({ problem, onComplete }: { problem: Problem; onComplete
   });
   const typedRef = useRef(typed);
   const completedRef = useRef(false);
+
+  const allTypedNow = snippets.length > 0 && snippets.every((s) => typed.includes(s.id));
+  const allTypedCb = useRef(onAllTyped);
+  allTypedCb.current = onAllTyped;
+  useEffect(() => {
+    if (allTypedNow) allTypedCb.current?.();
+  }, [allTypedNow]);
 
   if (snippets.length === 0) return <p>No Java snippets for this question yet.</p>;
   const i = Math.min(index, snippets.length - 1);
@@ -44,6 +51,7 @@ export function TypeStep({ problem, onComplete }: { problem: Problem; onComplete
   }
 
   function handleKeystroke(correct: boolean) {
+    if (runRef.current.stoppedAt !== null) return;
     runRef.current = recordKeystroke(runRef.current, correct, Date.now());
     setRun(runRef.current);
   }

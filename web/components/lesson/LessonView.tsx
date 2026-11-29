@@ -9,7 +9,7 @@ import {
 import { burst } from "../../lib/confetti";
 import { Pill } from "../ui/Pill";
 import { ProgressBar } from "../ui/ProgressBar";
-import { ConceptPane } from "../ConceptPane";
+import { RecallStep } from "./RecallStep";
 import { LearnStep } from "./LearnStep";
 import { LessonPath, STEP_TITLES } from "./LessonPath";
 import { SchemaStep } from "./SchemaStep";
@@ -33,6 +33,7 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
   const [xp, setXp] = useState(() => readXp());
   const [streak, setStreak] = useState(() => readStreak().count);
   const [finished, setFinished] = useState(false);
+  const [allTyped, setAllTyped] = useState(false);
   const firstOpen = steps.find((s) => stepState(q, s, steps) === "available") ?? steps[steps.length - 1];
   const [current, setCurrent] = useState<StepId>(initialStep && steps.includes(initialStep) ? initialStep : firstOpen);
 
@@ -75,7 +76,8 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
 
   const frameProps = {
     title: STEP_TITLES[current],
-    onContinue: curState === "locked" ? undefined : complete,
+    onContinue:
+      curState === "locked" || (current === "type" && problem.snippets.length > 0 && !allTyped) ? undefined : complete,
     onSkip: curState === "locked" ? skip : undefined,
   };
 
@@ -108,9 +110,9 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
         {current === "learn" ? (
           <LearnStep problem={problem} />
         ) : current === "type" ? (
-          <TypeStep problem={problem} onComplete={complete} />
+          <TypeStep problem={problem} onComplete={complete} onAllTyped={() => setAllTyped(true)} />
         ) : current === "recall" ? (
-          <ConceptPane problem={problem} initialConceptId={initialConceptId} />
+          <RecallStep problem={problem} initialConceptId={initialConceptId} onComplete={curState === "locked" ? undefined : complete} />
         ) : current === "schema" && problem.design ? (
           <SchemaStep design={problem.design} />
         ) : current === "design" && problem.design ? (
