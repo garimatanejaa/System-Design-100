@@ -1,0 +1,452 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"archetype/server/internal/content"
+	"archetype/server/internal/store"
+)
+
+func TestMain(m *testing.M) {
+	log.SetOutput(io.Discard)
+	os.Exit(m.Run())
+}
+
+const token = "s3cret-token"
+const origin = "https://app.example.com"
+
+func newStore(t *testing.T, withContent bool) *store.Store {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if withContent {
+		qs, err := content.ImportDir(filepath.Join("..", "..", "..", "content"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range qs {
+			if err := st.PutQuestion(context.Background(), q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return st
+}
+
+func setup(t *testing.T) (http.Handler, *store.Store) {
+	st := newStore(t, true)
+	return api(st, Config{AdminToken: token, AllowedOrigins: []string{origin}, MaxBody: 1 << 20}), st
+}
+
+func api(st *store.Store, c Config) http.Handler { return New(c, st) }
+
+func do(h http.Handler, method, path string, body []byte, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func adminHdr() map[string]string {
+	return map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+}
+
+func decode(t *testing.T, b []byte) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("bad json %q: %v", b, err)
+	}
+	return v
+}
+
+func golden(t *testing.T, name string) []any {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "golden", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decode(t, b).([]any)
+}
+
+func stripHTML(p map[string]any) {
+	for _, s := range p["snippets"].([]any) {
+		delete(s.(map[string]any), "html")
+	}
+}
+
+func TestHealth(t *testing.T) {
+	h, _ := setup(t)
+	r := do(h, "GET", "/api/health", nil, nil)
+	if r.Code != 200 || strings.TrimSpace(r.Body.String()) != `{"ok":true}` {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+}
+
+func TestListMatchesGolden(t *testing.T) {
+	h, _ := setup(t)
+	all := golden(t, "index.json")
+	var public []any
+	for _, e := range all {
+		if e.(map[string]any)["id"] != "q00-sample" {
+			public = append(public, e)
+		}
+	}
+	for _, c := range []struct {
+		path string
+		want []any
+	}{{"/api/questions", public}, {"/api/questions?hidden=1", all}} {
+		r := do(h, "GET", c.path, nil, nil)
+		if r.Code != 200 {
+			t.Fatalf("%s: %d", c.path, r.Code)
+		}
+		if got := decode(t, r.Body.Bytes()).([]any); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: list differs from golden", c.path)
+		}
+	}
+}
+
+func TestGetMatchesGolden(t *testing.T) {
+	h, _ := setup(t)
+	for _, w := range golden(t, "problems.json") {
+		want := w.(map[string]any)
+		id := want["id"].(string)
+		r := do(h, "GET", "/api/questions/"+id, nil, nil)
+		if r.Code != 200 {
+			t.Fatalf("%s: %d", id, r.Code)
+		}
+		got := decode(t, r.Body.Bytes()).(map[string]any)
+		stripHTML(got)
+		stripHTML(want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s differs from golden", id)
+		}
+	}
+}
+
+func TestNotFoundAndInvalidID(t *testing.T) {
+	h, _ := setup(t)
+	r := do(h, "GET", "/api/questions/q99-nope", nil, nil)
+	if r.Code != 404 || strings.TrimSpace(r.Body.String()) != `{"error":"not found"}` {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	for _, id := range []string{"bad", "Q01-x", "q1-x", "q01-X", "q01-a_b", "q0001-x"} {
+		if r := do(h, "GET", "/api/questions/"+id, nil, nil); r.Code != 400 {
+			t.Errorf("%s: %d", id, r.Code)
+		}
+		if r := do(h, "DELETE", "/api/admin/questions/"+id, nil, adminHdr()); r.Code != 400 {
+			t.Errorf("delete %s: %d", id, r.Code)
+		}
+	}
+}
+
+func TestETagAndCache(t *testing.T) {
+	h, _ := setup(t)
+	for _, p := range []string{"/api/questions", "/api/questions/q01-url-shortener", "/api/highlight.css"} {
+		r := do(h, "GET", p, nil, nil)
+		tag := r.Header().Get("ETag")
+		if r.Code != 200 || !strings.HasPrefix(tag, `"`) || strings.HasPrefix(tag, "W/") {
+			t.Fatalf("%s: %d etag=%q", p, r.Code, tag)
+		}
+		if r.Header().Get("Cache-Control") != "public, max-age=60" {
+			t.Errorf("%s cache-control %q", p, r.Header().Get("Cache-Control"))
+		}
+		r2 := do(h, "GET", p, nil, map[string]string{"If-None-Match": tag})
+		if r2.Code != 304 || r2.Body.Len() != 0 {
+			t.Errorf("%s: want 304 got %d", p, r2.Code)
+		}
+		r3 := do(h, "GET", p, nil, map[string]string{"If-None-Match": `"other"`})
+		if r3.Code != 200 {
+			t.Errorf("%s: mismatch should be 200, got %d", p, r3.Code)
+		}
+	}
+	r := do(h, "GET", "/api/highlight.css", nil, nil)
+	if !strings.HasPrefix(r.Header().Get("Content-Type"), "text/css") || r.Body.Len() == 0 {
+		t.Errorf("css: %q", r.Header().Get("Content-Type"))
+	}
+}
+
+func TestCORS(t *testing.T) {
+	h, _ := setup(t)
+	r := do(h, "GET", "/api/health", nil, map[string]string{"Origin": origin})
+	if r.Header().Get("Access-Control-Allow-Origin") != origin || !strings.Contains(r.Header().Get("Vary"), "Origin") {
+		t.Errorf("allowed: %v", r.Header())
+	}
+	r = do(h, "GET", "/api/health", nil, map[string]string{"Origin": "https://evil.example.com"})
+	if r.Header().Get("Access-Control-Allow-Origin") != "" || !strings.Contains(r.Header().Get("Vary"), "Origin") {
+		t.Errorf("disallowed: %v", r.Header())
+	}
+	pre := map[string]string{"Origin": origin, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization, content-type"}
+	r = do(h, "OPTIONS", "/api/admin/questions/q01-x", nil, pre)
+	if r.Code != 204 || r.Header().Get("Access-Control-Allow-Origin") != origin ||
+		r.Header().Get("Access-Control-Allow-Headers") != "Authorization, Content-Type" ||
+		!strings.Contains(r.Header().Get("Access-Control-Allow-Methods"), "PUT") {
+		t.Errorf("preflight: %d %v", r.Code, r.Header())
+	}
+	pre["Origin"] = "https://evil.example.com"
+	r = do(h, "OPTIONS", "/api/admin/questions/q01-x", nil, pre)
+	if r.Code == 204 || r.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("disallowed preflight: %d %v", r.Code, r.Header())
+	}
+}
+
+// putBody builds a valid PUT body from a stored question.
+func putBody(t *testing.T, st *store.Store, id string, mutate func(map[string]any)) []byte {
+	t.Helper()
+	q, err := st.GetQuestion(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pj, _ := json.Marshal(content.ToProblem(q))
+	var m map[string]any
+	dec := json.NewDecoder(bytes.NewReader(pj))
+	dec.UseNumber()
+	if err := dec.Decode(&m); err != nil {
+		t.Fatal(err)
+	}
+	// Keep raw blobs and prompt order byte-identical (map decoding would sort keys).
+	m["thinkItThrough"] = content.ThinkJSON(q.Think)
+	if len(q.Design) > 0 {
+		m["design"] = q.Design
+	}
+	m["requirements"], m["tradeoffs"] = q.Requirements, q.Tradeoffs
+	// snippets in meta carry only refs; code/html are rebuilt server side.
+	var refs []map[string]any
+	for _, s := range q.Snippets {
+		refs = append(refs, map[string]any{"id": s.ID, "file": s.File, "label": s.Label, "startLine": s.StartLine, "endLine": s.EndLine})
+	}
+	m["snippets"] = refs
+	m["javaFiles"] = q.JavaFiles
+	if mutate != nil {
+		mutate(m)
+	}
+	b, _ := json.Marshal(m)
+	return b
+}
+
+func TestAdminAuth(t *testing.T) {
+	h, st := setup(t)
+	body := putBody(t, st, "q01-url-shortener", nil)
+	path := "/api/admin/questions/q01-url-shortener"
+	for name, hdr := range map[string]map[string]string{
+		"none":   {"Content-Type": "application/json"},
+		"wrong":  {"Authorization": "Bearer nope", "Content-Type": "application/json"},
+		"scheme": {"Authorization": token, "Content-Type": "application/json"},
+		"empty":  {"Authorization": "Bearer ", "Content-Type": "application/json"},
+	} {
+		if r := do(h, "PUT", path, body, hdr); r.Code != 401 {
+			t.Errorf("%s: %d", name, r.Code)
+		}
+		if r := do(h, "DELETE", path, nil, hdr); r.Code != 401 {
+			t.Errorf("delete %s: %d", name, r.Code)
+		}
+	}
+	r := do(h, "PUT", path, body, adminHdr())
+	if r.Code != 200 || r.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %s %v", r.Code, r.Body, r.Header())
+	}
+	if !reflect.DeepEqual(decode(t, r.Body.Bytes()), map[string]any{"ok": true, "id": "q01-url-shortener"}) {
+		t.Errorf("body %s", r.Body)
+	}
+}
+
+func TestAdminDisabledWithEmptyToken(t *testing.T) {
+	st := newStore(t, true)
+	h := api(st, Config{AdminToken: "", AllowedOrigins: []string{origin}})
+	body := putBody(t, st, "q01-url-shortener", nil)
+	for _, hdr := range []map[string]string{adminHdr(), {"Authorization": "Bearer ", "Content-Type": "application/json"}, nil} {
+		if r := do(h, "PUT", "/api/admin/questions/q01-url-shortener", body, hdr); r.Code != 404 {
+			t.Errorf("put: %d", r.Code)
+		}
+		if r := do(h, "DELETE", "/api/admin/questions/q01-url-shortener", nil, hdr); r.Code != 404 {
+			t.Errorf("delete: %d", r.Code)
+		}
+	}
+	if _, err := st.GetQuestion(context.Background(), "q01-url-shortener"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPutInvalidSnippetRange(t *testing.T) {
+	h, st := setup(t)
+	before := do(h, "GET", "/api/questions/q01-url-shortener", nil, nil).Body.String()
+	body := putBody(t, st, "q01-url-shortener", func(m map[string]any) {
+		m["title"] = ""
+		s := m["snippets"].([]map[string]any)
+		s[0]["startLine"], s[0]["endLine"] = 9000, 9001
+	})
+	r := do(h, "PUT", "/api/admin/questions/q01-url-shortener", body, adminHdr())
+	if r.Code != 400 {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	var resp struct{ Errors []string }
+	json.Unmarshal(r.Body.Bytes(), &resp)
+	if len(resp.Errors) < 2 {
+		t.Errorf("want all errors listed, got %v", resp.Errors)
+	}
+	if after := do(h, "GET", "/api/questions/q01-url-shortener", nil, nil).Body.String(); after != before {
+		t.Error("DB changed after rejected PUT")
+	}
+}
+
+func TestPutRejections(t *testing.T) {
+	h, st := setup(t)
+	path := "/api/admin/questions/q01-url-shortener"
+	ok := putBody(t, st, "q01-url-shortener", nil)
+
+	hdr := adminHdr()
+	hdr["Content-Type"] = "text/plain"
+	if r := do(h, "PUT", path, ok, hdr); r.Code != 415 {
+		t.Errorf("content-type: %d", r.Code)
+	}
+	if r := do(h, "PUT", "/api/admin/questions/q02-rate-limiter", ok, adminHdr()); r.Code != 400 {
+		t.Errorf("id mismatch: %d", r.Code)
+	}
+	big := putBody(t, st, "q01-url-shortener", func(m map[string]any) { m["notes"] = strings.Repeat("x", 2<<20) })
+	if r := do(h, "PUT", path, big, adminHdr()); r.Code != 413 {
+		t.Errorf("oversized: %d", r.Code)
+	}
+	unk := putBody(t, st, "q01-url-shortener", func(m map[string]any) { m["bogus"] = 1 })
+	if r := do(h, "PUT", path, unk, adminHdr()); r.Code != 400 {
+		t.Errorf("unknown field: %d", r.Code)
+	}
+	trav := putBody(t, st, "q01-url-shortener", func(m map[string]any) {
+		m["javaFiles"] = []map[string]string{{"path": "../x.java", "source": "class X{}"}}
+	})
+	if r := do(h, "PUT", path, trav, adminHdr()); r.Code != 400 {
+		t.Errorf("bad java path: %d", r.Code)
+	}
+	if r := do(h, "PUT", path, []byte(`{`), adminHdr()); r.Code != 400 {
+		t.Errorf("bad json: %d", r.Code)
+	}
+}
+
+func TestPutThenGetAndDelete(t *testing.T) {
+	h, st := setup(t)
+	path := "/api/admin/questions/q01-url-shortener"
+	body := putBody(t, st, "q01-url-shortener", func(m map[string]any) { m["title"] = "Changed Title" })
+	if r := do(h, "PUT", path, body, adminHdr()); r.Code != 200 {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	got := decode(t, do(h, "GET", "/api/questions/q01-url-shortener", nil, nil).Body.Bytes()).(map[string]any)
+	if got["title"] != "Changed Title" {
+		t.Errorf("title %v", got["title"])
+	}
+	if len(got["snippets"].([]any)) == 0 || got["snippets"].([]any)[0].(map[string]any)["html"] == "" {
+		t.Error("snippets not rebuilt")
+	}
+	if r := do(h, "DELETE", path, nil, adminHdr()); r.Code != 200 || r.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("delete %d", r.Code)
+	}
+	if r := do(h, "GET", "/api/questions/q01-url-shortener", nil, nil); r.Code != 404 {
+		t.Errorf("after delete: %d", r.Code)
+	}
+	if r := do(h, "DELETE", path, nil, adminHdr()); r.Code != 404 {
+		t.Errorf("second delete: %d", r.Code)
+	}
+}
+
+func TestPutPreservesThinkOrder(t *testing.T) {
+	h, st := setup(t)
+	id := "q01-url-shortener"
+	before := do(h, "GET", "/api/questions/"+id, nil, nil).Body.String()
+	if r := do(h, "PUT", "/api/admin/questions/"+id, putBody(t, st, id, nil), adminHdr()); r.Code != 200 {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	if after := do(h, "GET", "/api/questions/"+id, nil, nil).Body.String(); after != before {
+		for i := 0; i < len(after) && i < len(before); i++ {
+			if after[i] != before[i] {
+				lo := max(0, i-80)
+				t.Fatalf("PUT of unchanged question altered JSON at %d:\nbefore %q\nafter  %q", i, before[lo:min(len(before), i+80)], after[lo:min(len(after), i+80)])
+			}
+		}
+		t.Fatalf("length differs %d vs %d", len(before), len(after))
+	}
+}
+
+func TestSearchInjectionSafe(t *testing.T) {
+	h, _ := setup(t)
+	for _, q := range []string{"' OR 1=1 --", "%", "_", `"; DROP TABLE questions; --`} {
+		r := do(h, "GET", "/api/questions?q="+urlEscape(q), nil, nil)
+		if r.Code != 200 || strings.TrimSpace(r.Body.String()) != "[]" {
+			t.Errorf("%q: %d %s", q, r.Code, r.Body)
+		}
+	}
+	if r := do(h, "GET", "/api/questions?q="+strings.Repeat("a", 101), nil, nil); r.Code != 400 {
+		t.Errorf("long q: %d", r.Code)
+	}
+	if r := do(h, "GET", "/api/questions?q=url", nil, nil); r.Code != 200 || strings.TrimSpace(r.Body.String()) == "[]" {
+		t.Errorf("q=url: %d %s", r.Code, r.Body)
+	}
+}
+
+func urlEscape(s string) string {
+	return strings.NewReplacer("%", "%25", "'", "%27", " ", "%20", `"`, "%22", ";", "%3B", "#", "%23", "&", "%26").Replace(s)
+}
+
+func TestPanicRecovery(t *testing.T) {
+	h := recoverer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }))
+	r := do(h, "GET", "/x", nil, nil)
+	if r.Code != 500 || !strings.Contains(r.Body.String(), `"error"`) || strings.Contains(r.Body.String(), "boom") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+}
+
+func TestSeedOnEmptyOnce(t *testing.T) {
+	st := newStore(t, false)
+	ctx := context.Background()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "seed.sql")
+	if ran, err := content.SeedFromSQL(ctx, st, filepath.Join(dir, "missing.sql")); ran || err != nil {
+		t.Fatalf("missing file: %v %v", ran, err)
+	}
+	sql := `INSERT INTO questions (id, n, title, category, playbook_section, notes, hidden, requirements, tradeoffs, updated_at)
+VALUES ('q50-seeded', 50, 'Seeded', 'c', 'p', 'n', 0, '[]', '[]', '2026-01-01T00:00:00Z');`
+	if err := os.WriteFile(script, []byte(sql), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ran, err := content.SeedFromSQL(ctx, st, script)
+	if err != nil || !ran {
+		t.Fatalf("first seed: %v %v", ran, err)
+	}
+	// Restart simulation: question set changed, seed must not come back.
+	if err := st.DeleteQuestion(ctx, "q50-seeded"); err != nil {
+		t.Fatal(err)
+	}
+	other := putBodyQuestion(t)
+	if err := st.PutQuestion(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if ran, err := content.SeedFromSQL(ctx, st, script); ran || err != nil {
+		t.Fatalf("re-seed: %v %v", ran, err)
+	}
+	if _, err := st.GetQuestion(ctx, "q50-seeded"); err == nil {
+		t.Fatal("seed re-applied")
+	}
+}
+
+func putBodyQuestion(t *testing.T) store.Question {
+	t.Helper()
+	qs, err := content.ImportDir(filepath.Join("..", "..", "..", "content"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return qs[len(qs)-1]
+}
