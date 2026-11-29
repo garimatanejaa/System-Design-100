@@ -15,6 +15,7 @@ import (
 	"archetype/server/internal/api"
 	"archetype/server/internal/content"
 	"archetype/server/internal/store"
+	"archetype/server/seed"
 )
 
 func env(k, def string) string {
@@ -31,6 +32,15 @@ func listenAddr() string {
 	return env("ADDR", ":8080")
 }
 
+// applySeed seeds an empty store. With seedPath empty it uses the seed.sql
+// embedded in the binary; otherwise it reads that file, which must exist.
+func applySeed(ctx context.Context, st *store.Store, seedPath string) (bool, error) {
+	if seedPath == "" {
+		return content.SeedFromScript(ctx, st, seed.SQL, "embedded seed")
+	}
+	return content.SeedFromSQL(ctx, st, seedPath, true)
+}
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -40,10 +50,6 @@ func main() {
 func run() error {
 	addr := listenAddr()
 	dbPath := env("DB_PATH", "./archetype.db")
-	seed, seedExplicit := os.LookupEnv("SEED_SQL")
-	if seed == "" {
-		seed, seedExplicit = "./seed/seed.sql", false
-	}
 	var origins []string
 	for _, o := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
 		if o = strings.TrimSpace(o); o != "" {
@@ -61,12 +67,16 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	seeded, err := content.SeedFromSQL(ctx, st, seed, seedExplicit)
+	seed := os.Getenv("SEED_SQL")
+	seeded, err := applySeed(ctx, st, seed)
 	if err != nil {
 		return err
 	}
 	if empty, err := st.IsEmpty(ctx); err == nil && empty {
-		log.Printf("WARNING: empty catalogue: no seed file applied (seed=%s)", seed)
+		log.Printf("WARNING: empty catalogue: no seed applied (SEED_SQL=%q)", seed)
+	}
+	if seed == "" {
+		seed = "(embedded)"
 	}
 	log.Printf("config addr=%s db=%s seed=%s seeded=%v origins=%v admin=%v", addr, dbPath, seed, seeded, origins, token != "")
 

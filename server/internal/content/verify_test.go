@@ -38,7 +38,7 @@ func joined(errs []string) string { return strings.Join(errs, "\n") }
 
 func verifySample(t *testing.T) store.Question {
 	t.Helper()
-	q, problems := ReadQuestionDir(filepath.Join("..", "..", "..", "content", "q00-sample"))
+	q, problems := ReadQuestionDir(filepath.Join("..", "..", "testdata", "content", "q00-sample"))
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}

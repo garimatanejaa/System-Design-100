@@ -85,12 +85,18 @@ func SeedFromSQL(ctx context.Context, st *store.Store, path string, required boo
 	if err != nil {
 		return false, err
 	}
-	if hasTxControl(string(b)) {
-		return false, fmt.Errorf("seed file %s must not contain its own transaction statements (BEGIN/COMMIT/ROLLBACK/SAVEPOINT)", path)
+	return SeedFromScript(ctx, st, string(b), "seed file "+path)
+}
+
+// SeedFromScript is SeedFromSQL for an in-memory script (for example the one
+// embedded in the server binary). name labels the script in error messages.
+func SeedFromScript(ctx context.Context, st *store.Store, script, name string) (bool, error) {
+	if hasTxControl(script) {
+		return false, fmt.Errorf("%s must not contain its own transaction statements (BEGIN/COMMIT/ROLLBACK/SAVEPOINT)", name)
 	}
-	ran, err := st.ExecScriptIfEmpty(ctx, string(b))
+	ran, err := st.ExecScriptIfEmpty(ctx, script)
 	if err != nil {
-		return false, fmt.Errorf("seed file %s: %w", path, err)
+		return false, fmt.Errorf("%s: %w", name, err)
 	}
 	return ran, nil
 }
