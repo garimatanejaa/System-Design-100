@@ -37,6 +37,14 @@ describe("build-content", () => {
     }
   });
 
+  it("passes the design block through to problems.json", () => {
+    const problems = JSON.parse(readFileSync(join(out, "problems.json"), "utf8"));
+    const p = problems.find((x: { id: string }) => x.id === "q00-sample");
+    const meta = JSON.parse(readFileSync(join(realContent, "q00-sample", "meta.json"), "utf8"));
+    expect(p.design).toEqual(meta.design);
+    expect(p.design.architecture.nodes.length).toBeGreaterThanOrEqual(3);
+  });
+
   it("normalizes CRLF sources", async () => {
     const root = tmp();
     cpSync(join(realContent, "q00-sample"), join(root, "q00-sample"), { recursive: true });

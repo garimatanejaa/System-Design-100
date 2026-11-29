@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateMeta } from "./lib/snippets";
+import { validateDesign } from "./lib/design";
 
 const run = promisify(execFile);
 
@@ -38,7 +39,10 @@ function checkMeta(dir: string, files: string[]): string[] {
     if (n[n.length - 1] === "") n.pop();
     fileLines[basename(f)] = n.length;
   }
-  return validateMeta(meta, fileLines, sources).map((p) => `meta.json: ${p}`);
+  const problems = validateMeta(meta, fileLines, sources).map((p) => `meta.json: ${p}`);
+  const design = (meta as { design?: unknown } | null)?.design;
+  if (design !== undefined) problems.push(...validateDesign(design, sources).map((p) => `design: ${p}`));
+  return problems;
 }
 
 export async function verifyQuestion(dir: string): Promise<VerifyResult> {

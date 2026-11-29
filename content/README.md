@@ -59,6 +59,48 @@ rejects. Replace the scaffold with real code, remove the marker, and fill in
   line - and the last line, trimmed, must be exactly `}`. Re-check ranges after editing the source.
   `autoSnippets` in `scripts/lib/snippets.ts` proposes boundary-aligned ranges.
 
+### Optional `design` block
+
+`meta.json` may carry a `design` object that powers the Schema and Design lesson steps. The schema
+is the *persisted production design* behind the in-memory Java models (tables, keys, indexes), not a
+description of the Java fields.
+
+```json
+"design": {
+  "overview": "2-4 sentences: how the system works end to end",
+  "schema": {
+    "tables": [{ "name": "orders", "purpose": "...",
+      "columns": [{ "name": "id", "type": "bigint", "key": "pk", "note": "optional" }] }],
+    "relations": [{ "from": "orders", "to": "items", "kind": "1-n", "label": "has" }],
+    "enums": [{ "name": "OrderStatus", "usedBy": "orders.status",
+      "values": [{ "name": "NEW", "meaning": "..." }] }],
+    "storageNote": "why this store, shard key (optional)"
+  },
+  "architecture": {
+    "nodes": [{ "id": "api", "label": "API", "kind": "service", "note": "optional" }],
+    "edges": [{ "from": "client", "to": "api", "label": "optional" }],
+    "flows": [{ "name": "Place order", "steps": [{ "from": "client", "to": "api", "text": "..." }] }]
+  },
+  "patterns": [{ "name": "Strategy", "kind": "behavioral", "where": "ClassA, ClassB",
+    "why": "...", "alternative": "optional" }]
+}
+```
+
+Rules enforced by `npm run verify` (errors are prefixed `design:`):
+
+- Kinds: column `key` is `pk|fk|unique|index`; relation `kind` is `1-1|1-n|n-n`; node `kind` is
+  `client|service|store|cache|queue|external`; pattern `kind` is
+  `creational|structural|behavioral|concurrency|distributed`. Unknown values fail.
+- `enums[].usedBy` is either a `table.column` reference (both must be declared in `schema.tables`)
+  or a comma-separated Java class list. In the latter case `enum <enums[].name>` must exist in
+  `src/` (nested enums count; comments and strings are ignored). Enums that live only in the stored
+  schema use `table.column` and are exempt from the Java check.
+- `patterns[].where` is a comma-separated list of Java type names; each must exist as a
+  class, interface, record or enum in `src/` (nested allowed).
+- Relation endpoints must be declared tables; edge endpoints and flow step `from`/`to` must be node ids.
+- Minimum content: at least 2 tables (or `tables: []` plus a `storageNote` for in-memory-only
+  questions), at least 3 nodes, at least 2 patterns, at least 1 flow with at least 1 step.
+
 ## Verification gate
 
 ```
