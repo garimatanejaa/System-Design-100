@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { TypingPane } from "./TypingPane";
+import { ConceptPane } from "./ConceptPane";
 import { loadProblems, type Problem } from "../lib/data";
 
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; problem: Problem | null };
@@ -20,6 +21,16 @@ export function NotFound() {
 export function ProblemView({ id }: { id: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [tab, setTab] = useState<"typing" | "concepts">("typing");
+  const [conceptId, setConceptId] = useState<string | null>(null);
+
+  // Deep link: /q/<id>/?c=<conceptId> opens the Concepts tab (read client-side; static export).
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("c");
+    if (c) {
+      setConceptId(c);
+      setTab("concepts");
+    }
+  }, [id]);
 
   useEffect(() => {
     let live = true;
@@ -56,11 +67,7 @@ export function ProblemView({ id }: { id: string }) {
       {tab === "typing" ? (
         <TypingPane problem={p} />
       ) : (
-        <ul className="space-y-1">
-          {p.concepts.map((c) => (
-            <li key={c.id}>{c.title}</li>
-          ))}
-        </ul>
+        <ConceptPane problem={p} initialConceptId={conceptId} />
       )}
     </div>
   );
