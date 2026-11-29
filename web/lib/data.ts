@@ -1,6 +1,8 @@
 import type { Problem, IndexEntry } from "../../scripts/build-content";
 
-export type { Problem, IndexEntry };
+import type { Design, DesignTable, DesignColumn, DesignRelation, DesignEnum, DesignPattern, ArchNode, ArchEdge, ArchFlow, ArchFlowStep, NodeKind } from "../../scripts/lib/schema";
+
+export type { Problem, IndexEntry, Design, DesignTable, DesignColumn, DesignRelation, DesignEnum, DesignPattern, ArchNode, ArchEdge, ArchFlow, ArchFlowStep, NodeKind };
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 

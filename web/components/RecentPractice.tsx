@@ -6,7 +6,7 @@ import { clearHistory, readHistory, type HistoryEntry } from "../lib/storage";
 
 const SHOWN = 10;
 
-export function RecentPractice() {
+export function RecentPractice({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean } = {}) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
 
@@ -23,14 +23,15 @@ export function RecentPractice() {
 
   const recent = [...entries].sort((a, b) => b.at - a.at).slice(0, SHOWN);
 
+  if (hideWhenEmpty && recent.length === 0) return null;
   return (
     <section aria-label="Recent practice" className="mb-6">
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-[var(--ctp-subtext)]">Recent practice</h2>
+      <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-[var(--pd-blue-text)]">Recent practice</h2>
       {recent.length === 0 ? (
         <p className="text-sm text-[var(--ctp-subtext)]">Complete a function or check a concept to start your history.</p>
       ) : (
         <>
-          <ul className="divide-y divide-[var(--ctp-surface0)] rounded border border-[var(--ctp-surface0)]">
+          <ul className="divide-y divide-[var(--ctp-surface0)] rounded-2xl border-2 border-[var(--ctp-surface0)] bg-[var(--pd-card)]">
             {recent.map((e, i) => (
               <li key={`${e.at}-${i}`} className="flex items-center justify-between px-3 py-2 text-sm">
                 <Link href={`/q/${e.problemId}/`} className="underline">{titles[e.problemId] ?? e.problemId}</Link>

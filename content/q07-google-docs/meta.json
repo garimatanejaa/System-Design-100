@@ -72,6 +72,329 @@
       "Send the next buffered op with the revision of the ack"
     ]
   },
+  "design": {
+    "overview": "Each editor is a DocClient replica that applies its own keystrokes instantly and queues them, keeping exactly one op in flight. The DocServer is the sequencer: it transforms each submitted op against every op committed since the client's base revision, applies it, appends it to history and broadcasts the transformed op to all clients. Clients transform incoming remote ops past their pending local ops, so all replicas converge on the server's single total order.",
+    "schema": {
+      "tables": [
+        {
+          "name": "documents",
+          "purpose": "One row per document with its head revision and a periodic snapshot so loading does not replay the whole log.",
+          "columns": [
+            {
+              "name": "doc_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "title",
+              "type": "varchar(255)"
+            },
+            {
+              "name": "head_revision",
+              "type": "int",
+              "note": "Number of committed ops; equals history length"
+            },
+            {
+              "name": "snapshot_revision",
+              "type": "int",
+              "note": "Revision the snapshot text corresponds to"
+            },
+            {
+              "name": "snapshot_text",
+              "type": "text",
+              "note": "Materialised text at snapshot_revision"
+            },
+            {
+              "name": "updated_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "doc_ops",
+          "purpose": "Append-only operation log; the transformed op at each revision is the source of truth.",
+          "columns": [
+            {
+              "name": "doc_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with revision"
+            },
+            {
+              "name": "revision",
+              "type": "int",
+              "key": "pk",
+              "note": "Dense, gap-free sequence assigned by the sequencer"
+            },
+            {
+              "name": "kind",
+              "type": "varchar(8)",
+              "note": "Stores Op.Kind: INSERT, DELETE or NOOP"
+            },
+            {
+              "name": "pos",
+              "type": "int",
+              "note": "Position after transformation against history"
+            },
+            {
+              "name": "ch",
+              "type": "char(1)",
+              "note": "Character for INSERT; unused otherwise"
+            },
+            {
+              "name": "site",
+              "type": "varchar(64)",
+              "key": "index",
+              "note": "Originating client; also the tie-breaker for same-position inserts"
+            },
+            {
+              "name": "committed_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "doc_members",
+          "purpose": "Who may open or edit a document.",
+          "columns": [
+            {
+              "name": "doc_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "user_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "role",
+              "type": "varchar(16)",
+              "note": "owner, editor or viewer"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "documents",
+          "to": "doc_ops",
+          "kind": "1-n",
+          "label": "a document has an ordered op log"
+        },
+        {
+          "from": "documents",
+          "to": "doc_members",
+          "kind": "1-n",
+          "label": "a document has many collaborators"
+        }
+      ],
+      "enums": [
+        {
+          "name": "Kind",
+          "usedBy": "Op",
+          "values": [
+            {
+              "name": "INSERT",
+              "meaning": "Insert one character at pos; same-position inserts are ordered by site id"
+            },
+            {
+              "name": "DELETE",
+              "meaning": "Delete the character at pos"
+            },
+            {
+              "name": "NOOP",
+              "meaning": "A delete whose target was already deleted by a concurrent op; kept so revision numbering stays dense"
+            }
+          ]
+        }
+      ],
+      "storageNote": "The op log is an append-only table (or Kafka-style log) partitioned by doc_id, because OT needs one totally ordered stream per document and nothing ever crosses documents. Each document is owned by a single sequencer process (consistent hashing on doc_id) so the revision counter needs no distributed lock; snapshots are written every N ops to bound load time."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "editorA",
+          "label": "Editor A (DocClient)",
+          "kind": "client",
+          "note": "Local apply, one op in flight, transforms remote ops"
+        },
+        {
+          "id": "editorB",
+          "label": "Editor B (DocClient)",
+          "kind": "client"
+        },
+        {
+          "id": "gateway",
+          "label": "WebSocket gateway",
+          "kind": "service",
+          "note": "Routes a doc's connections to its sequencer"
+        },
+        {
+          "id": "sequencer",
+          "label": "DocServer sequencer",
+          "kind": "service",
+          "note": "Single writer per doc: transform, apply, append, broadcast"
+        },
+        {
+          "id": "oplog",
+          "label": "Op log",
+          "kind": "store",
+          "note": "Append-only history, partitioned by doc_id"
+        },
+        {
+          "id": "snap",
+          "label": "Snapshot store",
+          "kind": "store",
+          "note": "Periodic text snapshots for fast open"
+        }
+      ],
+      "edges": [
+        {
+          "from": "editorA",
+          "to": "gateway",
+          "label": "submit(baseRevision, op)"
+        },
+        {
+          "from": "gateway",
+          "to": "sequencer",
+          "label": "route by doc_id"
+        },
+        {
+          "from": "sequencer",
+          "to": "oplog",
+          "label": "append transformed op"
+        },
+        {
+          "from": "sequencer",
+          "to": "snap",
+          "label": "snapshot every N ops"
+        },
+        {
+          "from": "sequencer",
+          "to": "gateway",
+          "label": "Broadcast(revision, op)"
+        },
+        {
+          "from": "gateway",
+          "to": "editorA",
+          "label": "ack own op"
+        },
+        {
+          "from": "gateway",
+          "to": "editorB",
+          "label": "remote op"
+        },
+        {
+          "from": "snap",
+          "to": "sequencer",
+          "label": "load on join"
+        },
+        {
+          "from": "editorB",
+          "to": "gateway",
+          "label": "join"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Concurrent edit",
+          "steps": [
+            {
+              "from": "editorA",
+              "to": "gateway",
+              "text": "A types a character, applies it locally and submits it with the revision it has seen"
+            },
+            {
+              "from": "gateway",
+              "to": "sequencer",
+              "text": "Routed to the document's single sequencer"
+            },
+            {
+              "from": "sequencer",
+              "to": "oplog",
+              "text": "Op is transformed past ops committed since base revision, applied and appended"
+            },
+            {
+              "from": "sequencer",
+              "to": "gateway",
+              "text": "Transformed op is broadcast with the new revision"
+            },
+            {
+              "from": "gateway",
+              "to": "editorA",
+              "text": "A receives its own op as the ack and submits its next queued op"
+            },
+            {
+              "from": "gateway",
+              "to": "editorB",
+              "text": "B transforms the remote op past its pending local ops, then applies it"
+            }
+          ]
+        },
+        {
+          "name": "Open document",
+          "steps": [
+            {
+              "from": "editorB",
+              "to": "gateway",
+              "text": "B opens the document"
+            },
+            {
+              "from": "gateway",
+              "to": "sequencer",
+              "text": "Join request reaches the sequencer"
+            },
+            {
+              "from": "snap",
+              "to": "sequencer",
+              "text": "Snapshot plus the ops after it give the current text"
+            },
+            {
+              "from": "sequencer",
+              "to": "gateway",
+              "text": "Snapshot(text, revision) returned and the inbox registered for broadcasts"
+            },
+            {
+              "from": "gateway",
+              "to": "editorB",
+              "text": "B starts from that revision"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Operational Transformation",
+        "kind": "distributed",
+        "where": "Transformer, DocServer, DocClient",
+        "why": "Two users type at once against the same revision; transform(a, b) rewrites an op so it applies after a concurrent one (TP1), keeping every replica convergent without locking the document.",
+        "alternative": "Lock the document or last-writer-wins on the whole text, which loses edits; CRDTs avoid the server but carry per-character metadata."
+      },
+      {
+        "name": "Central sequencer (total order)",
+        "kind": "distributed",
+        "where": "DocServer, Broadcast, Snapshot",
+        "why": "A synchronized submit gives one total order of ops per document, which is why Transformer only needs TP1 and not the far harder TP2.",
+        "alternative": "Peer-to-peer ordering with vector clocks, which needs TP2 transforms and is notoriously bug prone."
+      },
+      {
+        "name": "Op as tagged record",
+        "kind": "structural",
+        "where": "Op, Kind",
+        "why": "A single immutable record with an INSERT/DELETE/NOOP kind makes transform a small total function and lets NOOP represent a delete that lost the race without breaking revision numbering.",
+        "alternative": "A class per op type with double dispatch, which spreads the transform matrix across many files."
+      },
+      {
+        "name": "Single in-flight op per client",
+        "kind": "concurrency",
+        "where": "DocClient",
+        "why": "Only the head of the outgoing queue is submitted, so the server never sees a base revision the client cannot account for and the client only transforms against a bounded buffer.",
+        "alternative": "Pipeline every op immediately, which forces the server and client to track many concurrent bridges."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "transform",
