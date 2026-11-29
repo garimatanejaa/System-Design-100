@@ -52,20 +52,42 @@ describe("LessonView", () => {
     expect(nodes()[0].getAttribute("aria-label")).toMatch(/done/);
   });
 
-  it("locked node reveals Skip; skipping opens next step without XP", () => {
-    render(<LessonView problem={plain} />);
-    expect(screen.queryByRole("button", { name: /^skip/i })).toBeNull();
-    fireEvent.click(nodes()[1]);
+  it("locked step has no Continue; Skip skips all earlier unresolved steps and keeps the step", () => {
+    render(<LessonView problem={rich} />);
+    fireEvent.click(nodes()[3]);
+    expect(screen.queryByRole("button", { name: /continue/i })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^skip/i }));
     expect(localStorage.getItem(XP_KEY)).toBeNull();
-    expect(prog()["q1-x"].skipped).toEqual(["learn"]);
-    expect(nodes()[1].getAttribute("aria-current")).toBe("step");
+    expect(prog()["q1-x"].skipped).toEqual(["learn", "schema", "design"]);
+    expect(nodes()[3].getAttribute("aria-current")).toBe("step");
+    expect(nodes()[3].getAttribute("aria-label")).toMatch(/available/);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
+  });
+
+  it("deep link recall + Skip stays on recall", () => {
+    render(<LessonView problem={plain} initialStep="recall" initialConceptId="c1" />);
+    fireEvent.click(screen.getByRole("button", { name: /^skip/i }));
+    expect(nodes()[2].getAttribute("aria-current")).toBe("step");
+    expect(prog()["q1-x"].skipped).toEqual(["learn", "type"]);
+  });
+
+  it("re-completion with storage throwing awards no extra XP", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("no"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("no"); });
+    render(<LessonView problem={plain} />);
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    expect(screen.getByText("10 XP")).toBeTruthy();
+    fireEvent.click(nodes()[0]);
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    expect(screen.getByText("10 XP")).toBeTruthy();
   });
 
   it("fires finished banner once when last step completes", () => {
     localStorage.setItem(PROGRESS_KEY, JSON.stringify({ "q1-x": { done: ["learn", "type"], skipped: [], snippets: [] } }));
     render(<LessonView problem={plain} initialStep="recall" next={{ id: "q2", title: "Next Q" }} />);
     expect(screen.queryByText(/question complete/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    expect(screen.getAllByText(/question complete/i)).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect(screen.getAllByText(/question complete/i)).toHaveLength(1);
     expect(Number(localStorage.getItem(XP_KEY))).toBe(XP_STEP + XP_QUESTION);

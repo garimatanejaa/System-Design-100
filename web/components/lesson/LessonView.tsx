@@ -13,6 +13,8 @@ import { TypingPane } from "../TypingPane";
 import { ConceptPane } from "../ConceptPane";
 import { LearnStep } from "./LearnStep";
 import { LessonPath, STEP_TITLES } from "./LessonPath";
+import { SchemaStep } from "./SchemaStep";
+import { DesignStep } from "./DesignStep";
 import { StepFrame } from "./StepFrame";
 
 export type LessonViewProps = {
@@ -47,30 +49,33 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
     };
     const res = markStepDone(problem.id, current, steps);
     setQ(nq);
-    if (res.newlyDone || !q.done.includes(current)) {
-      const fin = !wasFinished && isFinished(nq, steps);
+    if (!q.done.includes(current)) {
+      // Storage may be unavailable (markStepDone then sees empty progress), so also use the in-memory transition.
+      const fin = res.questionFinished || (!wasFinished && isFinished(nq, steps));
       let total = addXp(XP_STEP);
       if (fin) total = addXp(XP_QUESTION);
-      // addXp reads storage; fall back to in-memory math when storage is unavailable.
       setXp(Math.max(total, xp + XP_STEP + (fin ? XP_QUESTION : 0)));
       setStreak(touchStreak(new Date()).count);
-      burst(fin ? "question" : "step");
-      if (fin) setFinished(true);
+      burst("step");
+      if (fin) {
+        burst("question");
+        setFinished(true);
+      }
     }
     setCurrent(nextAfter(current));
   }
 
   function skip() {
-    // Skipping opens the next step: it resolves the earliest unresolved step up to the one in view.
-    const blocker = steps.find((s) => stepState(q, s, steps) === "available") ?? current;
-    skipStep(problem.id, blocker);
-    setQ((p) => (p.skipped.includes(blocker) || p.done.includes(blocker) ? p : { ...p, skipped: [...p.skipped, blocker] }));
-    setCurrent(nextAfter(blocker));
+    // Skip on a locked step resolves every unresolved step before it; the step in view stays and becomes available.
+    const upTo = steps.indexOf(current);
+    const toSkip = steps.slice(0, upTo).filter((s) => !q.done.includes(s) && !q.skipped.includes(s));
+    for (const s of toSkip) skipStep(problem.id, s);
+    setQ((p) => ({ ...p, skipped: [...p.skipped, ...toSkip.filter((s) => !p.skipped.includes(s) && !p.done.includes(s))] }));
   }
 
   const frameProps = {
     title: STEP_TITLES[current],
-    onContinue: complete,
+    onContinue: curState === "locked" ? undefined : complete,
     onSkip: curState === "locked" ? skip : undefined,
   };
 
@@ -106,9 +111,11 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
           <TypingPane problem={problem} />
         ) : current === "recall" ? (
           <ConceptPane problem={problem} initialConceptId={initialConceptId} />
-        ) : (
-          <p>Coming in the next task</p>
-        )}
+        ) : current === "schema" && problem.design ? (
+          <SchemaStep design={problem.design} />
+        ) : current === "design" && problem.design ? (
+          <DesignStep design={problem.design} />
+        ) : null}
       </StepFrame>
     </div>
   );
