@@ -40,12 +40,11 @@ func rawDB(t *testing.T, path string) *sql.DB {
 	return d
 }
 
-func contentDir() string { return filepath.Join("..", "..", "..", "content") }
-
+// importedDB returns a temp DB seeded from the committed seed.sql (all 11 questions).
 func importedDB(t *testing.T) string {
 	t.Helper()
 	db := filepath.Join(t.TempDir(), "a.db")
-	mustCLI(t, "import", contentDir(), db)
+	mustCLI(t, "seed", db, filepath.Join("..", "..", "seed", "seed.sql"))
 	return db
 }
 

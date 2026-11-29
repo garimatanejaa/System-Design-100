@@ -87,9 +87,11 @@ func sortByN(a []any) {
 	})
 }
 
-func importedStore(t *testing.T) []store.Question {
+// seededStore loads the committed seed.sql into a fresh store and returns all
+// questions (hidden included) in index order.
+func seededStore(t *testing.T) (*store.Store, []store.Question) {
 	t.Helper()
-	qs, err := ImportDir(filepath.Join("..", "..", "..", "content"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "seed", "seed.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,10 +101,8 @@ func importedStore(t *testing.T) []store.Question {
 	}
 	t.Cleanup(func() { st.Close() })
 	ctx := context.Background()
-	for _, q := range qs {
-		if err := st.PutQuestion(ctx, q); err != nil {
-			t.Fatal(err)
-		}
+	if ran, err := SeedFromScript(ctx, st, string(b), "seed.sql"); err != nil || !ran {
+		t.Fatalf("seed: ran=%v err=%v", ran, err)
 	}
 	idx, err := st.ListIndex(ctx, true, "")
 	if err != nil {
@@ -116,12 +116,13 @@ func importedStore(t *testing.T) []store.Question {
 		}
 		out = append(out, q)
 	}
-	return out
+	return st, out
 }
 
-
-func TestGoldenMigration(t *testing.T) {
-	qs := importedStore(t)
+// TestSeedMatchesGolden is the oracle check: seed.sql must reproduce the golden
+// snapshot taken from the original content folders, so it can never drift.
+func TestSeedMatchesGolden(t *testing.T) {
+	_, qs := seededStore(t)
 	var problems []ProblemJSON
 	var idx []IndexEntryJSON
 	for _, q := range qs {
@@ -195,10 +196,6 @@ func TestGoldenMigration(t *testing.T) {
 }
 
 func TestThinkOrderPreserved(t *testing.T) {
-	qs, err := ImportDir(filepath.Join("..", "..", "..", "content"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	ts, err := parseThink(json.RawMessage(`{"zeta?":["a"],"alpha?":["b"],"mid?":["c"]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -210,8 +207,14 @@ func TestThinkOrderPreserved(t *testing.T) {
 	if !strings.Contains(string(b), `"thinkItThrough":{"zeta?":["a"],"alpha?":["b"],"mid?":["c"]}`) {
 		t.Fatalf("marshal order: %s", b)
 	}
+	_, qs := seededStore(t)
 	if len(qs) == 0 {
 		t.Fatal("no questions")
+	}
+	for _, q := range qs {
+		if q.ID == "q01-url-shortener" && len(q.Think) < 2 {
+			t.Fatalf("think items lost: %d", len(q.Think))
+		}
 	}
 }
 
@@ -273,17 +276,7 @@ func TestBlobNumberFidelity(t *testing.T) {
 }
 
 func TestExportJSONPublicExcludesHidden(t *testing.T) {
-	qs, err := ImportDir(filepath.Join("..", "..", "..", "content"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, _ := store.Open("")
-	defer st.Close()
-	for _, q := range qs {
-		if err := st.PutQuestion(context.Background(), q); err != nil {
-			t.Fatal(err)
-		}
-	}
+	st, qs := seededStore(t)
 	for _, public := range []bool{false, true} {
 		out := t.TempDir()
 		n, err := ExportJSON(context.Background(), st, out, public)
@@ -301,5 +294,20 @@ func TestExportJSONPublicExcludesHidden(t *testing.T) {
 		if hasSample := strings.Contains(string(b), "q00-sample"); hasSample == public {
 			t.Errorf("public=%v sample present=%v", public, hasSample)
 		}
+	}
+}
+
+func TestImportDirFixture(t *testing.T) {
+	qs, err := ImportDir(filepath.Join("..", "..", "testdata", "content"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 1 || qs[0].ID != "q00-sample" || !qs[0].Hidden || len(qs[0].Snippets) == 0 {
+		t.Fatalf("unexpected import: %+v", qs)
+	}
+	// the committed seed carries the same fixture
+	_, all := seededStore(t)
+	if all[0].ID != "q00-sample" || all[0].Title != qs[0].Title {
+		t.Fatalf("seed fixture differs from testdata: %q vs %q", all[0].Title, qs[0].Title)
 	}
 }

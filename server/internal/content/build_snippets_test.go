@@ -13,7 +13,7 @@ import (
 
 func sampleQuestion(t *testing.T) store.Question {
 	t.Helper()
-	raw, err := os.ReadFile("../../../content/q00-sample/meta.json")
+	raw, err := os.ReadFile("../../testdata/content/q00-sample/meta.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func sampleQuestion(t *testing.T) store.Question {
 	}
 	q := store.Question{ID: meta.ID, Snippets: meta.Snippets}
 	for _, f := range []string{"Greeter.java", "Demo.java"} {
-		b, err := os.ReadFile("../../../content/q00-sample/src/" + f)
+		b, err := os.ReadFile("../../testdata/content/q00-sample/src/" + f)
 		if err != nil {
 			t.Fatal(err)
 		}

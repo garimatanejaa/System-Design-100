@@ -1,0 +1,86 @@
+{
+  "id": "q00-sample",
+  "n": 0,
+  "title": "Sample: Greeter",
+  "category": "Sample",
+  "playbookSection": "N/A",
+  "requirements": ["Format a greeting for a name", "Track how many greetings were produced"],
+  "notes": "A tiny fixture used to exercise the content pipeline.",
+  "tradeoffs": ["Keeping history in memory is simple but unbounded"],
+  "concepts": [
+    {
+      "id": "immutability",
+      "title": "Defensive copies",
+      "question": "Why does history() return a copy?",
+      "notes": "Callers must not mutate internal state.",
+      "reference": "List.copyOf returns an unmodifiable snapshot."
+    }
+  ],
+  "thinkItThrough": { "How would you bound the history?": ["Ring buffer", "Evict oldest on overflow"] },
+  "design": {
+    "overview": "A caller asks the Greeter for a greeting. The Greeter formats it, records it in an in-memory history and bumps a counter. In production the history would be persisted so counts survive restarts and can be read by other services.",
+    "schema": {
+      "tables": [
+        {
+          "name": "greetings",
+          "purpose": "One row per greeting produced.",
+          "columns": [
+            { "name": "id", "type": "bigint", "key": "pk" },
+            { "name": "recipient", "type": "varchar(100)", "key": "index", "note": "Name that was greeted" },
+            { "name": "status", "type": "varchar(16)", "note": "Delivery state" },
+            { "name": "created_at", "type": "timestamp" }
+          ]
+        },
+        {
+          "name": "greeting_counts",
+          "purpose": "Running total of greetings per recipient.",
+          "columns": [
+            { "name": "recipient", "type": "varchar(100)", "key": "pk" },
+            { "name": "total", "type": "bigint" }
+          ]
+        }
+      ],
+      "relations": [{ "from": "greetings", "to": "greeting_counts", "kind": "n-n", "label": "rolled up by recipient" }],
+      "enums": [
+        {
+          "name": "GreetingStatus",
+          "usedBy": "greetings.status",
+          "values": [
+            { "name": "CREATED", "meaning": "Greeting produced but not yet stored" },
+            { "name": "STORED", "meaning": "Greeting persisted in history" }
+          ]
+        }
+      ],
+      "storageNote": "A relational store is enough; shard by recipient if volume grows."
+    },
+    "architecture": {
+      "nodes": [
+        { "id": "caller", "label": "Caller", "kind": "client" },
+        { "id": "greeter", "label": "Greeter", "kind": "service", "note": "Formats greetings and tracks history" },
+        { "id": "history", "label": "History store", "kind": "store" }
+      ],
+      "edges": [
+        { "from": "caller", "to": "greeter", "label": "greet(name)" },
+        { "from": "greeter", "to": "history", "label": "append" }
+      ],
+      "flows": [
+        {
+          "name": "Greet someone",
+          "steps": [
+            { "from": "caller", "to": "greeter", "text": "Caller asks for a greeting for a name" },
+            { "from": "greeter", "to": "history", "text": "Greeter records the formatted greeting" },
+            { "from": "greeter", "to": "caller", "text": "Greeter returns the greeting" }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      { "name": "Facade", "kind": "structural", "where": "Greeter", "why": "One small entry point hides formatting and history bookkeeping from callers.", "alternative": "Expose the history list directly and let callers format." },
+      { "name": "Demo driver", "kind": "behavioral", "where": "Demo, Greeter", "why": "A runnable driver exercises the public API end to end." }
+    ]
+  },
+  "snippets": [
+    { "id": "greeter-core", "file": "Greeter.java", "startLine": 7, "endLine": 52, "label": "Greeter class" },
+    { "id": "demo-main", "file": "Demo.java", "startLine": 5, "endLine": 35, "label": "Demo main" }
+  ]
+}

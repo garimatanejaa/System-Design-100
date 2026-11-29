@@ -18,6 +18,7 @@ import (
 
 	"archetype/server/internal/content"
 	"archetype/server/internal/store"
+	"archetype/server/seed"
 )
 
 func TestMain(m *testing.M) {
@@ -36,14 +37,8 @@ func newStore(t *testing.T, withContent bool) *store.Store {
 	}
 	t.Cleanup(func() { st.Close() })
 	if withContent {
-		qs, err := content.ImportDir(filepath.Join("..", "..", "..", "content"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, q := range qs {
-			if err := st.PutQuestion(context.Background(), q); err != nil {
-				t.Fatal(err)
-			}
+		if ran, err := content.SeedFromScript(context.Background(), st, seed.SQL, "seed.sql"); err != nil || !ran {
+			t.Fatalf("seed: ran=%v err=%v", ran, err)
 		}
 	}
 	return st
@@ -446,11 +441,11 @@ VALUES ('q50-seeded', 50, 'Seeded', 'c', 'p', 'n', 0, '[]', '[]', '2026-01-01T00
 
 func putBodyQuestion(t *testing.T) store.Question {
 	t.Helper()
-	qs, err := content.ImportDir(filepath.Join("..", "..", "..", "content"))
+	q, err := newStore(t, true).GetQuestion(context.Background(), "q10-file-sync")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return qs[len(qs)-1]
+	return q
 }
 
 const seedInsert = `INSERT INTO questions (id, n, title, category, playbook_section, notes, hidden, requirements, tradeoffs, updated_at)
