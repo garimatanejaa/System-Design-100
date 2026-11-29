@@ -37,17 +37,29 @@ describe("SchemaStep", () => {
 
 describe("PatternCards", () => {
   const patterns = [{ name: "Strategy", kind: "behavioral" as const, where: "Greeter, Formatter", why: "Swap formats", alternative: "if/else chain" }];
-  it("flips on click and on Enter", () => {
+  it("exposes the back to assistive tech when flipped, with a stable name", () => {
     render(<PatternCards patterns={patterns} />);
     const b = screen.getByRole("button", { name: /Strategy/ });
-    expect(b.getAttribute("aria-pressed")).toBe("false");
+    const name = b.textContent;
+    expect(b.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: /Strategy details/ })).toBeNull();
     fireEvent.click(b);
-    expect(b.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText("Swap formats")).toBeTruthy();
-    expect(screen.getByText(/if\/else chain/)).toBeTruthy();
-    // native buttons activate on Enter via click; simulate the keyboard path
+    expect(b.getAttribute("aria-expanded")).toBe("true");
+    expect(b.textContent).toBe(name);
+    const region = screen.getByRole("region", { name: /Strategy details/ });
+    expect(region.textContent).toContain("Swap formats");
+    expect(region.textContent).toContain("if/else chain");
+    expect(region.closest("[aria-hidden='true']")).toBeNull();
+  });
+  it("toggles with Enter and Space", () => {
+    render(<PatternCards patterns={patterns} />);
+    const b = screen.getByRole("button", { name: /Strategy/ });
     fireEvent.keyDown(b, { key: "Enter" });
-    expect(b.getAttribute("aria-pressed")).toBe("false");
+    expect(b.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(b, { key: "Enter" });
+    expect(b.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(b, { key: " " });
+    expect(b.getAttribute("aria-expanded")).toBe("true");
   });
 });
 
