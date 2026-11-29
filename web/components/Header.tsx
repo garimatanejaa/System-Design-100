@@ -8,8 +8,8 @@ export function Header() {
   const [href, setHref] = useState(() => playbookUrl());
   useEffect(() => setHref(playbookUrl(window.location.hostname)), []);
   return (
-    <header className="flex items-center justify-between gap-4 border-b border-[var(--ctp-surface0)] bg-[var(--ctp-mantle)] px-4 py-3">
-      <Link href="/" className="text-lg font-semibold !text-[var(--ctp-text)] no-underline">
+    <header className="flex items-center justify-between gap-4 border-b-2 border-[var(--ctp-surface0)] bg-[var(--ctp-mantle)] px-5 py-3">
+      <Link href="/" className="text-xl font-extrabold !text-[var(--pd-green)] no-underline">
         Practice
       </Link>
       <nav className="flex items-center gap-3">
