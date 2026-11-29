@@ -1,0 +1,98 @@
+{
+  "id": "q05-chat-system",
+  "n": 5,
+  "title": "WhatsApp / Chat system",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Register users; one direct conversation per pair; group conversations of three or more",
+    "Only members can send, read history or mark read; blank messages are rejected",
+    "Every message gets a gap-free per-conversation sequence number giving one total order",
+    "Sends are idempotent on (sender, client message id): a retry returns the original and does not re-deliver",
+    "Connected recipients receive messages immediately and the message becomes DELIVERED",
+    "Offline recipients get messages queued per user; connecting flushes the queue in order, bounded in size",
+    "Receipts move forward only (SENT, DELIVERED, READ); the sender sees the least advanced recipient in a group",
+    "Unread counts per user and conversation, with a monotonic read cursor",
+    "History sync after a known sequence number so a client can recover from gaps",
+    "Delivery stays exactly-once and ordered when sends and connects race"
+  ],
+  "notes": "The core is the per-conversation append (sequence numbers + dedupe) and the per-user Mailbox (live sink or offline queue). Conversation serializes appends, which is what yields a single order every member agrees on. Mailbox merges the live-versus-queued decision into one lock with attach, so a message is either flushed on connect or sent live, never lost or duplicated. Receipts are monotonic merges into concurrent maps, which keeps them off the lock path and avoids a lock cycle: send takes conversation then mailbox, connect takes only the mailbox. The offline queue is bounded; overflow drops the oldest queued entry because the message persists in history and the client re-syncs with history(afterSeq). At scale conversations shard by id and mailboxes become a per-user store (Cassandra/Redis stream), with WebSocket gateways holding the live sinks; here the sink is a plain Consumer.",
+  "tradeoffs": [
+    "Sequence per conversation (not global) gives cheap total order inside a chat and horizontal sharding by conversation id",
+    "Fan-out on write to every member's mailbox is fast to read but costs O(group size) per send; large groups would switch to fan-out on read",
+    "Bounded offline queue protects memory; correctness relies on history re-sync rather than the queue being complete",
+    "Sink callbacks run under the mailbox lock to guarantee ordering, so they must be non-blocking handoffs"
+  ],
+  "concepts": [
+    {
+      "id": "message-ordering",
+      "title": "Message ordering",
+      "question": "How do all members see messages in the same order?",
+      "notes": "Clocks are unreliable.",
+      "reference": "Assign a monotonically increasing sequence number per conversation on the server, under the conversation's single writer (lock or partition). Never order by client or wall-clock time; clients use seq to detect gaps and re-sync."
+    },
+    {
+      "id": "idempotent-send",
+      "title": "Idempotent sends",
+      "question": "The ack was lost and the client retries. How do you avoid a duplicate message?",
+      "notes": "At-least-once networks.",
+      "reference": "The client generates a message id; the server dedupes on (sender, clientMsgId) and returns the original on retry. Combine at-least-once delivery with idempotent handling to get effectively-once."
+    },
+    {
+      "id": "offline-delivery",
+      "title": "Offline delivery",
+      "question": "How do you deliver to a user who is offline, without losing or duplicating?",
+      "notes": "The race is connect versus send.",
+      "reference": "Persist the message, then deliver live if a connection exists or queue it in the user's inbox. Make 'check connection and enqueue' atomic with 'attach and drain' (one lock or one partition owner) so a message is delivered exactly once, in order."
+    },
+    {
+      "id": "delivery-receipts",
+      "title": "Delivery and read receipts",
+      "question": "How do you model sent, delivered and read, including in groups?",
+      "notes": "States only move forward.",
+      "reference": "Store a status per (message, recipient) and merge with max so late or reordered acks cannot regress it. Read is a cursor (read up to seq N) rather than one ack per message. The sender-facing status is the minimum across recipients."
+    },
+    {
+      "id": "scale-fanout",
+      "title": "Scaling connections and fan-out",
+      "question": "How does this scale to a billion users and large groups?",
+      "notes": "Stateful connections.",
+      "reference": "WebSocket gateways hold connections; a presence/routing map finds the gateway for each user; a message broker fans out by conversation partition. Large groups use fan-out on read. Mailboxes live in a durable store so any gateway can serve a reconnect."
+    }
+  ],
+  "thinkItThrough": {
+    "Bob connects at the same instant Alice sends. How do you guarantee he sees the message exactly once?": [
+      "Decision to queue or deliver and attach-and-drain share a lock",
+      "Either the message is in the queue before drain, or the sink is set before offer",
+      "Receipts stay lock-free to avoid lock cycles"
+    ],
+    "A phone was off for a week and 5,000 messages piled up. What should the queue do?": [
+      "Bounded queue plus history sync from last seen seq",
+      "Never trust the queue alone for correctness",
+      "Sync in pages with a limit"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "mailbox",
+      "file": "Mailbox.java",
+      "startLine": 7,
+      "endLine": 56,
+      "label": "Per-user mailbox: live sink or offline queue"
+    },
+    {
+      "id": "conversation-append",
+      "file": "Conversation.java",
+      "startLine": 29,
+      "endLine": 54,
+      "label": "Sequenced append and receipts"
+    },
+    {
+      "id": "send-connect",
+      "file": "ChatService.java",
+      "startLine": 58,
+      "endLine": 81,
+      "label": "Send and connect"
+    }
+  ]
+}

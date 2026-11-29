@@ -1,0 +1,102 @@
+{
+  "id": "q02-rate-limiter",
+  "n": 2,
+  "title": "Rate Limiter (complete guide)",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Token bucket allows a burst up to capacity then enforces a steady refill rate, never exceeding capacity after idle time",
+    "Denied calls report a retry-after hint",
+    "Sliding window log enforces an exact limit per rolling window with no boundary burst",
+    "Sliding window counter approximates the rolling window in O(1) memory by weighting the previous window",
+    "Reject invalid permit counts",
+    "A keyed limiter gives each key (user, IP) an independent limiter and can evict idle keys",
+    "Under heavy concurrency exactly the configured limit passes, never more, and one limiter is created per key"
+  ],
+  "notes": "Each algorithm implements one RateLimiter interface (a Strategy, justified because the rule decides which accuracy/memory trade-off fits). TokenBucket stores two numbers per key and permits bursts; SlidingWindowLog is exact but O(limit) memory; SlidingWindowCounter is O(1) with a small approximation error. KeyedRateLimiter maps keys to limiters with ConcurrentHashMap.computeIfAbsent. All limiters take a Clock so tests control time. Thread safety: every limiter makes its check-and-update atomic under its own instance lock (a read-then-write race would let extra requests through); per-key locks mean different keys never contend. In a distributed deployment the same logic runs as an atomic Redis Lua script or INCR/EXPIRE, with the per-node instance as a local first tier.",
+  "tradeoffs": [
+    "Token bucket: bursty but cheap; log: exact but memory heavy; counter: cheap and smooth but approximate",
+    "Fixed window is simplest but allows up to 2x the limit across a window boundary; the sliding variants fix that",
+    "Per-instance lock is simple and uncontended across keys; a hot single key serializes, which is acceptable for a per-user limit",
+    "Failing open versus closed when the limiter store is down is a product decision: protect availability or protect the backend"
+  ],
+  "concepts": [
+    {
+      "id": "algorithm-choice",
+      "title": "Choosing an algorithm",
+      "question": "Compare token bucket, sliding window log and sliding window counter.",
+      "notes": "Think burst policy, accuracy, memory.",
+      "reference": "Token bucket: capacity plus refill rate, allows bursts, O(1) memory. Sliding log: stores every timestamp, exact, O(limit) memory. Sliding counter: two counters weighted by overlap, O(1), within a few percent of exact. Fixed window is cheapest but doubles at boundaries."
+    },
+    {
+      "id": "atomic-check",
+      "title": "Atomic check-and-update",
+      "question": "Why must the check and the decrement be one atomic step?",
+      "notes": "Two threads both see one token left.",
+      "reference": "If threads read tokens then write separately, both can pass when one token remains. Use a lock per limiter, a CAS loop, or in Redis a Lua script so read and write execute together."
+    },
+    {
+      "id": "lazy-refill",
+      "title": "Lazy refill",
+      "question": "How does a token bucket refill without a background timer?",
+      "notes": "Compute on demand.",
+      "reference": "Store the last refill timestamp. On each call add elapsed * rate tokens, capped at capacity, then consume. No timers, O(1) work, and idle buckets cost nothing."
+    },
+    {
+      "id": "distributed-limiting",
+      "title": "Distributed limiting",
+      "question": "How would this work across many API servers?",
+      "notes": "Shared counters vs local approximation.",
+      "reference": "Keep state in Redis keyed by user and run the algorithm in a Lua script for atomicity, or give each node a share of the limit and sync periodically. Add a local fast path to protect Redis, and decide fail-open or fail-closed."
+    },
+    {
+      "id": "key-eviction",
+      "title": "Bounding memory",
+      "question": "Millions of keys appear once. How do you stop the map growing forever?",
+      "notes": "Idle keys carry no useful state after a window.",
+      "reference": "Evict keys idle for at least the window (their state would have fully refilled anyway) with a sweeper, or use Redis TTLs. Dropping earlier would let a client reset its own limit."
+    }
+  ],
+  "thinkItThrough": {
+    "Sixteen threads hit one key at the same instant with a limit of 100. How do you prove exactly 100 pass?": [
+      "Check and update must be indivisible",
+      "Lock per limiter, not one global lock",
+      "Frozen clock isolates the race from refill"
+    ],
+    "A client sends 10 requests at 11:59:59 and 10 at 12:00:01 against 10 per minute. What does each algorithm do?": [
+      "Fixed window lets all 20 through",
+      "Log denies the second burst",
+      "Counter weights the previous window"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "token-bucket",
+      "file": "TokenBucket.java",
+      "startLine": 6,
+      "endLine": 45,
+      "label": "Token bucket"
+    },
+    {
+      "id": "sliding-log",
+      "file": "SlidingWindowLog.java",
+      "startLine": 7,
+      "endLine": 40,
+      "label": "Sliding window log"
+    },
+    {
+      "id": "sliding-counter",
+      "file": "SlidingWindowCounter.java",
+      "startLine": 6,
+      "endLine": 45,
+      "label": "Sliding window counter"
+    },
+    {
+      "id": "keyed-limiter",
+      "file": "KeyedRateLimiter.java",
+      "startLine": 8,
+      "endLine": 51,
+      "label": "Per-key limiter with eviction"
+    }
+  ]
+}
