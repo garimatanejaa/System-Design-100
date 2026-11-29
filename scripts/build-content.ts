@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Design, ProblemMeta } from "./lib/schema";
+import type { Design, Level, ProblemMeta, Track } from "./lib/schema";
 import { cutSnippet } from "./lib/snippets";
 import { highlightJava } from "./lib/highlight";
 import { stripForTyping } from "./lib/strip";
@@ -25,6 +25,9 @@ export interface IndexEntry {
   snippetCount: number;
   conceptCount: number;
   hasDesign: boolean;
+  tagline?: string;
+  level?: Level;
+  track?: Track;
 }
 
 export interface BuildOptions {
@@ -63,6 +66,7 @@ export async function buildContent({ contentRoot, outDir }: BuildOptions): Promi
   problems.sort((a, b) => a.n - b.n);
   const index: IndexEntry[] = problems.map((p) => ({
     id: p.id, n: p.n, title: p.title, category: p.category, snippetCount: p.snippets.length, conceptCount: p.concepts.length, hasDesign: Boolean(p.design),
+    ...(p.tagline ? { tagline: p.tagline } : {}), ...(p.level ? { level: p.level } : {}), ...(p.track ? { track: p.track } : {}),
   }));
 
   mkdirSync(outDir, { recursive: true });

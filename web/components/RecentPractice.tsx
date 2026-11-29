@@ -6,7 +6,7 @@ import { clearHistory, readHistory, type HistoryEntry } from "../lib/storage";
 
 const SHOWN = 10;
 
-export function RecentPractice({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean } = {}) {
+export function RecentPractice({ hideWhenEmpty = false, limit = SHOWN }: { hideWhenEmpty?: boolean; limit?: number } = {}) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
 
@@ -21,21 +21,21 @@ export function RecentPractice({ hideWhenEmpty = false }: { hideWhenEmpty?: bool
     };
   }, []);
 
-  const recent = [...entries].sort((a, b) => b.at - a.at).slice(0, SHOWN);
+  const recent = [...entries].sort((a, b) => b.at - a.at).slice(0, limit);
 
   if (hideWhenEmpty && recent.length === 0) return null;
   return (
-    <section aria-label="Recent practice" className="mb-6">
-      <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-[var(--pd-blue-text)]">Recent practice</h2>
+    <section aria-label="Recent practice" className="recent">
+      <h2 className="eyebrow">Recent practice</h2>
       {recent.length === 0 ? (
-        <p className="text-sm text-[var(--ctp-subtext)]">Complete a function or check a concept to start your history.</p>
+        <p className="text-sm text-[var(--muted)]">Complete a function or check a concept to start your history.</p>
       ) : (
         <>
-          <ul className="divide-y divide-[var(--ctp-surface0)] rounded-2xl border-2 border-[var(--ctp-surface0)] bg-[var(--pd-card)]">
+          <ul className="recent-list">
             {recent.map((e, i) => (
-              <li key={`${e.at}-${i}`} className="flex items-center justify-between px-3 py-2 text-sm">
-                <Link href={`/q/${e.problemId}/`} className="underline">{titles[e.problemId] ?? e.problemId}</Link>
-                <span className="text-xs text-[var(--ctp-subtext)]">
+              <li key={`${e.at}-${i}`}>
+                <Link href={`/q/${e.problemId}/`}>{titles[e.problemId] ?? e.problemId}</Link>
+                <span className="recent-meta">
                   {e.kind} · {e.refId} · {e.result} · {new Date(e.at).toLocaleDateString()}
                 </span>
               </li>
@@ -47,7 +47,7 @@ export function RecentPractice({ hideWhenEmpty = false }: { hideWhenEmpty?: bool
               clearHistory();
               setEntries(readHistory());
             }}
-            className="mt-2 text-sm underline"
+            className="recent-clear"
           >
             Clear history
           </button>

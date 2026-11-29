@@ -194,20 +194,20 @@ function SnippetTyper({
 
   const status = full.ok ? (full.complete ? "match · exact" : "match") : `mismatch (line ${full.firstMismatchLine})`;
   const prompts = Object.keys(problem.thinkItThrough ?? {});
-  const btn = "rounded bg-[var(--ctp-surface0)] px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-[var(--ctp-blue)] disabled:opacity-40";
+  const btn = "btn btn-secondary btn-sm";
 
   return (
     <section aria-label="Typing practice">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{snippet.label}</h2>
+        <h2 className="sec-label !mb-0">{snippet.label}</h2>
         {hideNav ? null : <div className="flex items-center gap-2">
           <button className={btn} disabled={index === 0} onClick={() => onNav(index - 1)}>Prev</button>
-          <span className="text-xs text-[var(--ctp-subtext)]">{index + 1} / {problem.snippets.length}</span>
+          <span className="text-xs text-[var(--muted)]">{index + 1} / {problem.snippets.length}</span>
           <button className={btn} disabled={index === problem.snippets.length - 1} onClick={() => onNav(index + 1)}>Next</button>
         </div>}
       </div>
       <div
-        className={`relative rounded ${focused ? "outline-2 outline-[var(--ctp-blue)]" : ""} ${shaking ? "anim-shake shake" : ""}`}
+        className={`code-area relative ${focused ? "is-focused" : ""} ${shaking ? "anim-shake shake" : ""}`}
         onClick={() => taRef.current?.focus()}
         data-testid="code-area"
       >
@@ -244,16 +244,16 @@ function SnippetTyper({
           }}
         />
         {!focused && value === "" && (
-          <p className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-xs text-[var(--ctp-subtext)]">Click the code to type</p>
+          <p className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-xs text-[#9db8aa]">Click the code to type</p>
         )}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
         <span role="status" aria-live="polite">{full.typed} / {full.total} — {status}</span>
         <button className={btn} onClick={restart}>Restart</button>
-        <span className="text-xs text-[var(--ctp-subtext)]">Esc to leave the editor</span>
+        <span className="text-xs text-[var(--muted)]">Esc to leave the editor</span>
       </div>
       <ThinkItThrough prompts={prompts} storageKey={`archetype:notes:${problem.id}:${snippet.id}`} />
-      <p className="mt-4 text-xs text-[var(--ctp-subtext)]">Source: Playbook Q{problem.n} · {problem.playbookSection}</p>
+      <p className="mt-4 text-xs text-[var(--muted)]">Source: Playbook Q{problem.n} · {problem.playbookSection}</p>
     </section>
   );
 }

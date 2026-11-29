@@ -1,19 +1,10 @@
 "use client";
 import { useId, useMemo, useState } from "react";
-import type { Design, NodeKind } from "../../lib/data";
+import type { Design } from "../../lib/data";
 import { layoutArchitecture, routeBetween } from "../../lib/architecture";
 import { prefersReducedMotion } from "../../lib/motion";
 import { Button } from "../ui/Button";
 import "./design.css";
-
-const KIND_COLOR: Record<NodeKind, string> = {
-  client: "var(--pd-blue-text)",
-  service: "var(--pd-green-text)",
-  store: "var(--pd-orange-text)",
-  cache: "var(--pd-yellow-text)",
-  queue: "var(--ctp-blue)",
-  external: "var(--ctp-subtext)",
-};
 
 export function ArchitectureDiagram({ architecture }: { architecture: Design["architecture"] }) {
   const { nodes, edges, flows } = architecture;
@@ -36,7 +27,7 @@ export function ArchitectureDiagram({ architecture }: { architecture: Design["ar
 
   return (
     <div className="space-y-3">
-      <div className="arch-scroll rounded-2xl border-2 border-[var(--ctp-surface1)] bg-[var(--pd-card)] p-2">
+      <div className="arch-scroll arch-card">
         <svg
           className="arch-svg"
           role="img"
@@ -74,9 +65,9 @@ export function ArchitectureDiagram({ architecture }: { architecture: Design["ar
             return (
               <g key={n.id} role="group" aria-label={`${n.label}, ${n.kind}${n.note ? `: ${n.note}` : ""}`}>
                 {n.note ? <title>{n.note}</title> : null}
-                <rect className="arch-node" x={p.x} y={p.y} width={size.w} height={size.h} rx={12} fill="var(--ctp-mantle)" stroke={KIND_COLOR[n.kind]} strokeWidth={3} />
+                <rect className="arch-node" data-kind={n.kind} x={p.x} y={p.y} width={size.w} height={size.h} rx={12} strokeWidth={1.5} />
                 <text className="arch-node-label" x={p.x + size.w / 2} y={p.y + 22} textAnchor="middle">{n.label}</text>
-                <text className="arch-kind-label" x={p.x + size.w / 2} y={p.y + 40} textAnchor="middle">{n.kind}</text>
+                <text className="arch-kind-label" data-kind={n.kind} x={p.x + size.w / 2} y={p.y + 40} textAnchor="middle">{n.kind}</text>
               </g>
             );
           })}
@@ -108,13 +99,13 @@ export function ArchitectureDiagram({ architecture }: { architecture: Design["ar
                 ))}
               </ol>
             ) : (
-              <p role="status" className="rounded-xl border-2 border-[var(--ctp-surface1)] p-3">{step.text}</p>
+              <p role="status" className="flow-step">{step.text}</p>
             )
           ) : null}
           {flow && step ? (
             <div className="flex items-center gap-3">
               <Button variant="secondary" disabled={stepIdx === 0} onClick={() => setStepIdx((i) => Math.max(0, i - 1))}>Prev</Button>
-              <span className="text-sm text-[var(--ctp-subtext)]">Step {stepIdx + 1} of {flow.steps.length}</span>
+              <span className="text-sm text-[var(--muted)]">Step {stepIdx + 1} of {flow.steps.length}</span>
               <Button variant="secondary" disabled={stepIdx >= flow.steps.length - 1} onClick={() => setStepIdx((i) => Math.min(flow.steps.length - 1, i + 1))}>Next</Button>
             </div>
           ) : null}

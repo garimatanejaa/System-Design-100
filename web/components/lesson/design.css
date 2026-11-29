@@ -1,15 +1,28 @@
 /* Styles for the Design and Schema steps (flow dots, card flip, diagram scroll). */
 .arch-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .arch-svg { display: block; }
-.arch-edge { stroke: var(--ctp-subtext); stroke-width: 2; fill: none; }
-.arch-edge[data-active-edge="true"] { stroke: var(--pd-blue-text); stroke-width: 4; }
-.arch-arrow { fill: var(--ctp-subtext); }
-.arch-node-label { fill: var(--ctp-text); font-weight: 800; font-size: 14px; }
-.arch-edge-label { fill: var(--ctp-text); font-size: 11px; font-weight: 700; }
-.arch-kind-label { fill: var(--ctp-subtext); font-size: 11px; font-weight: 700; }
-.arch-pill rect { fill: var(--pd-card); stroke: var(--ctp-surface1); stroke-width: 1; }
+.arch-edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.arch-edge[data-active-edge="true"] { stroke: var(--primary); stroke-width: 3; }
+.arch-arrow { fill: var(--muted); }
+.arch-node-label { fill: var(--ink); font-weight: 700; font-size: 14px; }
+.arch-edge-label { fill: var(--ink); font-size: 11px; font-weight: 600; }
+.arch-kind-label { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; fill: var(--muted); }
+.arch-pill rect { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+/* Node colours reuse the track-tag palette (already AA-checked): fill = tag bg, stroke/kind label = tag ink. */
+.arch-node { fill: var(--surface); stroke: var(--muted); }
+.arch-node[data-kind="client"] { fill: var(--tag-infra-bg); stroke: var(--tag-infra-ink); }
+.arch-node[data-kind="service"] { fill: var(--tint); stroke: var(--link); }
+.arch-node[data-kind="store"] { fill: var(--tag-commerce-bg); stroke: var(--tag-commerce-ink); }
+.arch-node[data-kind="cache"] { fill: var(--tag-comm-bg); stroke: var(--tag-comm-ink); }
+.arch-node[data-kind="queue"] { fill: var(--tag-collab-bg); stroke: var(--tag-collab-ink); }
+.arch-node[data-kind="external"] { fill: var(--fill); stroke: var(--muted); }
+.arch-kind-label[data-kind="client"] { fill: var(--tag-infra-ink); }
+.arch-kind-label[data-kind="service"] { fill: var(--link); }
+.arch-kind-label[data-kind="store"] { fill: var(--tag-commerce-ink); }
+.arch-kind-label[data-kind="cache"] { fill: var(--tag-comm-ink); }
+.arch-kind-label[data-kind="queue"] { fill: var(--tag-collab-ink); }
 
-.flow-dot { fill: var(--pd-yellow); stroke: var(--ctp-crust); stroke-width: 2; }
+.flow-dot { fill: var(--primary); stroke: var(--surface); stroke-width: 2; }
 
 .flip-card { perspective: 800px; }
 .flip-inner { position: relative; display: grid; transition: transform 0.45s; transform-style: preserve-3d; }
