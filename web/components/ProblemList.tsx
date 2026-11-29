@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, Check, ChevronRight, Layers, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { IndexEntry } from "../lib/data";
+import { questionHref } from "../lib/links";
 import { isFinished, questionFraction, readProgress, stepsFor, type QuestionProgress } from "../lib/progress";
 import { LearningLoop } from "./LearningLoop";
 import { PracticePulse } from "./PracticePulse";
@@ -31,7 +32,7 @@ export function ProblemList({ entries }: { entries: IndexEntry[] }) {
   const stepsOf = (e: IndexEntry) => stepsFor({ design: e.hasDesign ? {} : undefined });
   const done = entries.filter((e) => isFinished(progress[e.id], stepsOf(e))).length;
   const next = entries.find((e) => !isFinished(progress[e.id], stepsOf(e))) ?? entries[0];
-  const nextHref = next ? `/q/${next.id}/` : "/";
+  const nextHref = next ? questionHref(next.id) : "/";
 
   return (
     <div className="home">
@@ -93,7 +94,7 @@ export function ProblemList({ entries }: { entries: IndexEntry[] }) {
                 const started = frac > 0 || (q?.skipped.length ?? 0) > 0;
                 return (
                   <li key={e.id}>
-                    <Link href={`/q/${e.id}/`} className="q-row">
+                    <Link href={questionHref(e.id)} className="q-row">
                       <span className="sr-only">{Math.round(frac * 100)}% complete</span>
                       <span className="q-num" aria-hidden="true">{String(e.n).padStart(2, "0")}</span>
                       <span className="min-w-0">

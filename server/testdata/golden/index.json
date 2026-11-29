@@ -1,0 +1,131 @@
+[
+  {
+    "id": "q00-sample",
+    "n": 0,
+    "title": "Sample: Greeter",
+    "category": "Sample",
+    "snippetCount": 2,
+    "conceptCount": 1,
+    "hasDesign": true
+  },
+  {
+    "id": "q01-url-shortener",
+    "n": 1,
+    "title": "URL shortener",
+    "category": "A. Deep dives",
+    "snippetCount": 3,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Turn long links into fast, reliable redirects at global scale.",
+    "level": "Intermediate",
+    "track": "Infrastructure"
+  },
+  {
+    "id": "q02-rate-limiter",
+    "n": 2,
+    "title": "Rate limiter",
+    "category": "A. Deep dives",
+    "snippetCount": 4,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Keep APIs responsive with fair, distributed request limits.",
+    "level": "Advanced",
+    "track": "Infrastructure"
+  },
+  {
+    "id": "q03-splitwise",
+    "n": 3,
+    "title": "Splitwise · expense sharing",
+    "category": "A. Deep dives",
+    "snippetCount": 3,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Track shared expenses and settle balances with fewer transfers.",
+    "level": "Intermediate",
+    "track": "Commerce"
+  },
+  {
+    "id": "q04-travel-booking",
+    "n": 4,
+    "title": "Travel booking",
+    "category": "A. Deep dives",
+    "snippetCount": 2,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Search and reserve trips without overselling inventory.",
+    "level": "Advanced",
+    "track": "Commerce"
+  },
+  {
+    "id": "q05-chat-system",
+    "n": 5,
+    "title": "Chat system",
+    "category": "A. Deep dives",
+    "snippetCount": 3,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Deliver direct messages reliably across people and devices.",
+    "level": "Intermediate",
+    "track": "Communication"
+  },
+  {
+    "id": "q06-news-feed",
+    "n": 6,
+    "title": "News feed",
+    "category": "A. Deep dives",
+    "snippetCount": 3,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Build a personalized feed that stays fresh as it grows.",
+    "level": "Advanced",
+    "track": "Communication"
+  },
+  {
+    "id": "q07-google-docs",
+    "n": 7,
+    "title": "Collaborative editor",
+    "category": "A. Deep dives",
+    "snippetCount": 3,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Keep concurrent edits in sync for every collaborator.",
+    "level": "Advanced",
+    "track": "Collaboration"
+  },
+  {
+    "id": "q08-ride-hailing",
+    "n": 8,
+    "title": "Ride hailing",
+    "category": "A. Deep dives",
+    "snippetCount": 4,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Match riders and drivers in real time without double-booking.",
+    "level": "Advanced",
+    "track": "Commerce"
+  },
+  {
+    "id": "q09-video-streaming",
+    "n": 9,
+    "title": "Video streaming",
+    "category": "A. Deep dives",
+    "snippetCount": 3,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Stream video smoothly to millions of viewers on any connection.",
+    "level": "Advanced",
+    "track": "Communication"
+  },
+  {
+    "id": "q10-file-sync",
+    "n": 10,
+    "title": "File sync",
+    "category": "A. Deep dives",
+    "snippetCount": 3,
+    "conceptCount": 5,
+    "hasDesign": true,
+    "tagline": "Keep files identical across devices, even after offline edits.",
+    "level": "Advanced",
+    "track": "Collaboration"
+  }
+]

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import meta from "../../../content/q00-sample/meta.json";
+import meta from "../../../server/testdata/content/q00-sample/meta.json";
 import type { Design } from "../../lib/data";
 import { SchemaStep } from "./SchemaStep";
 import { PatternCards } from "./PatternCards";

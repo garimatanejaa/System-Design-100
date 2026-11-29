@@ -21,7 +21,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /**
  * Highlighted ghost code with one span per code point (data-s = UTF-16 offset
- * into snippet.code). Shiki html stays the source of truth: its text nodes are
+ * into snippet.code). The server's chroma html (`pre.hl > code` with class-based token spans) stays the source of truth: its text nodes are
  * split into char spans in place, so token colours are inherited untouched.
  * If the html text does not equal the code, fall back to plain char spans.
  */
@@ -50,7 +50,7 @@ export function buildGhost(code: string, html: string): string {
     }
   }
   offset = 0;
-  return `<pre class="shiki"><code>${wrap(code)}</code></pre>`;
+  return `<pre class="hl"><code>${wrap(code)}</code></pre>`;
 }
 
 /** Target offsets: matched = fully correct prefix; wrongEnd = end of wrongly typed chars. */
