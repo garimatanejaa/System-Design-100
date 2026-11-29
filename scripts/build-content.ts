@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ProblemMeta } from "./lib/schema";
+import type { Design, ProblemMeta } from "./lib/schema";
 import { cutSnippet } from "./lib/snippets";
 import { highlightJava } from "./lib/highlight";
 import { verifyQuestion } from "./verify-content";
@@ -15,7 +15,7 @@ export interface Snippet {
   chars: number;
   file: string;
 }
-export type Problem = Omit<ProblemMeta, "snippets"> & { snippets: Snippet[] };
+export type Problem = Omit<ProblemMeta, "snippets"> & { snippets: Snippet[]; design?: Design };
 export interface IndexEntry {
   id: string;
   n: number;

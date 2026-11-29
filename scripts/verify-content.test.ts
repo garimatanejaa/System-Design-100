@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { verifyQuestion } from "./verify-content";
@@ -74,5 +74,23 @@ describe("verifyQuestion snippet start line", () => {
     const base = { id: "q99-tmp", n: 99, title: "t", category: "c", playbookSection: "s", requirements: [], notes: "n", tradeoffs: [], concepts: [], thinkItThrough: {} };
     writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...base, snippets }));
     expect((await verifyQuestion(dir)).errors.join("\n")).toContain("mid-construct");
+  });
+});
+
+describe("verifyQuestion design validation", () => {
+  const base = { id: "q99-tmp", n: 99, title: "t", category: "c", playbookSection: "s", requirements: [], notes: "n", tradeoffs: [], concepts: [], thinkItThrough: {}, snippets: [] };
+  it("passes the sample (which carries a design block)", async () => {
+    const meta = JSON.parse(readFileSync(resolve("content/q00-sample/meta.json"), "utf8"));
+    expect(meta.design).toBeTruthy();
+    expect((await verifyQuestion(resolve("content/q00-sample"))).errors).toEqual([]);
+  });
+  it("fails on a bad design with a design: prefix", async () => {
+    const dir = makeQuestion({ "Demo.java": demo("") });
+    const meta = JSON.parse(readFileSync(resolve("content/q00-sample/meta.json"), "utf8"));
+    meta.design.patterns[0].where = "NoSuchClass";
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...base, design: meta.design }));
+    const r = await verifyQuestion(dir);
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toMatch(/design: .*NoSuchClass/);
   });
 });
