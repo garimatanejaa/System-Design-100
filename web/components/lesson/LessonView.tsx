@@ -77,7 +77,7 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
   const frameProps = {
     title: STEP_TITLES[current],
     onContinue:
-      curState === "locked" || (current === "type" && problem.snippets.length > 0 && !allTyped) ? undefined : complete,
+      curState === "locked" || current === "recall" || (current === "type" && problem.snippets.length > 0 && !allTyped) ? undefined : complete,
     onSkip: curState === "locked" ? skip : undefined,
   };
 
