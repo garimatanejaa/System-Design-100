@@ -36,6 +36,14 @@ describe("ProgressBar", () => {
     render(<ProgressBar value={0.5} label="Progress" />);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
   });
+  it("clamps values above 1 to 100", () => {
+    render(<ProgressBar value={2} label="Progress" />);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
+  });
+  it("treats NaN as 0", () => {
+    render(<ProgressBar value={NaN} label="Progress" />);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
+  });
 });
 
 describe("burst", () => {
