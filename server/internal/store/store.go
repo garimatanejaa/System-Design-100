@@ -473,3 +473,25 @@ func (s *Store) PutVerification(ctx context.Context, id string, ok bool, errs, s
 		return err
 	})
 }
+
+// ExecScriptIfEmpty runs a multi-statement SQL script in one transaction, but
+// only if no questions exist (checked inside the same write transaction, so
+// concurrent starters cannot double-seed). Reports whether the script ran.
+func (s *Store) ExecScriptIfEmpty(ctx context.Context, script string) (bool, error) {
+	ran := false
+	err := s.immediate(ctx, func(c *sql.Conn) error {
+		var n int
+		if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM questions`).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		if _, err := c.ExecContext(ctx, script); err != nil {
+			return err
+		}
+		ran = true
+		return nil
+	})
+	return ran, err
+}

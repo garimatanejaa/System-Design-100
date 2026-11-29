@@ -46,21 +46,22 @@ func ImportDir(dir string) ([]store.Question, error) {
 }
 
 type rawMeta struct {
-	ID              string          `json:"id"`
-	N               int             `json:"n"`
-	Title           string          `json:"title"`
-	Category        string          `json:"category"`
-	PlaybookSection string          `json:"playbookSection"`
-	Tagline         string          `json:"tagline"`
-	Level           string          `json:"level"`
-	Track           string          `json:"track"`
-	Notes           string          `json:"notes"`
-	Requirements    json.RawMessage `json:"requirements"`
-	Tradeoffs       json.RawMessage `json:"tradeoffs"`
-	Design          json.RawMessage `json:"design"`
-	Concepts        []store.Concept `json:"concepts"`
-	Think           json.RawMessage `json:"thinkItThrough"`
-	Snippets        []store.Snippet `json:"snippets"`
+	ID              string           `json:"id"`
+	N               int              `json:"n"`
+	Title           string           `json:"title"`
+	Category        string           `json:"category"`
+	PlaybookSection string           `json:"playbookSection"`
+	Tagline         string           `json:"tagline"`
+	Level           string           `json:"level"`
+	Track           string           `json:"track"`
+	Notes           string           `json:"notes"`
+	Requirements    json.RawMessage  `json:"requirements"`
+	Tradeoffs       json.RawMessage  `json:"tradeoffs"`
+	Design          json.RawMessage  `json:"design"`
+	Concepts        []store.Concept  `json:"concepts"`
+	Think           json.RawMessage  `json:"thinkItThrough"`
+	Snippets        []store.Snippet  `json:"snippets"`
+	JavaFiles       []store.JavaFile `json:"javaFiles"`
 }
 
 func importQuestion(dir string) (store.Question, []string) {
@@ -68,21 +69,9 @@ func importQuestion(dir string) (store.Question, []string) {
 	if err != nil {
 		return store.Question{}, []string{"meta.json: " + err.Error()}
 	}
-	var m rawMeta
-	if err := json.Unmarshal(b, &m); err != nil {
-		return store.Question{}, []string{"meta.json: " + err.Error()}
-	}
-	think, err := parseThink(m.Think)
+	q, err := ParseMeta(b, false)
 	if err != nil {
-		return store.Question{}, []string{"thinkItThrough: " + err.Error()}
-	}
-	q := store.Question{
-		ID: m.ID, N: m.N, Title: m.Title, Category: m.Category, PlaybookSection: m.PlaybookSection,
-		Tagline: m.Tagline, Level: m.Level, Track: m.Track, Notes: m.Notes, Hidden: m.N == 0,
-		Requirements: m.Requirements, Tradeoffs: m.Tradeoffs, Concepts: m.Concepts, Think: think, Snippets: m.Snippets,
-	}
-	if t := bytes.TrimSpace(m.Design); len(t) > 0 && !bytes.Equal(t, []byte("null")) {
-		q.Design = m.Design
+		return store.Question{}, []string{err.Error()}
 	}
 
 	srcDir := filepath.Join(dir, "src")
@@ -91,17 +80,56 @@ func importQuestion(dir string) (store.Question, []string) {
 		return q, []string{err.Error()}
 	}
 	sort.Strings(files)
-	sources := map[string]string{}
 	for _, f := range files {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			return q, []string{err.Error()}
 		}
-		name := filepath.Base(f)
-		sources[name] = string(src)
-		q.JavaFiles = append(q.JavaFiles, store.JavaFile{Path: name, Source: string(src)})
+		q.JavaFiles = append(q.JavaFiles, store.JavaFile{Path: filepath.Base(f), Source: string(src)})
 	}
+	return ValidateAndBuild(q)
+}
 
+// ParseMeta decodes meta.json-shaped bytes (plus an optional javaFiles array)
+// into a Question, preserving think-prompt order and raw blobs. With strict
+// set, unknown fields and trailing data are rejected.
+func ParseMeta(b []byte, strict bool) (store.Question, error) {
+	var m rawMeta
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if strict {
+		dec.DisallowUnknownFields()
+	}
+	if err := dec.Decode(&m); err != nil {
+		return store.Question{}, fmt.Errorf("meta.json: %w", err)
+	}
+	if strict {
+		if _, err := dec.Token(); err != io.EOF {
+			return store.Question{}, fmt.Errorf("meta.json: unexpected data after JSON object")
+		}
+	}
+	think, err := parseThink(m.Think)
+	if err != nil {
+		return store.Question{}, fmt.Errorf("thinkItThrough: %w", err)
+	}
+	q := store.Question{
+		ID: m.ID, N: m.N, Title: m.Title, Category: m.Category, PlaybookSection: m.PlaybookSection,
+		Tagline: m.Tagline, Level: m.Level, Track: m.Track, Notes: m.Notes, Hidden: m.N == 0,
+		Requirements: m.Requirements, Tradeoffs: m.Tradeoffs, Concepts: m.Concepts, Think: think, Snippets: m.Snippets,
+		JavaFiles: m.JavaFiles,
+	}
+	if t := bytes.TrimSpace(m.Design); len(t) > 0 && !bytes.Equal(t, []byte("null")) {
+		q.Design = m.Design
+	}
+	return q, nil
+}
+
+// ValidateAndBuild validates q against its JavaFiles (statically; Java is never
+// executed) and fills in the built snippets. All problems are returned together.
+func ValidateAndBuild(q store.Question) (store.Question, []string) {
+	sources := map[string]string{}
+	for _, f := range q.JavaFiles {
+		sources[f.Path] = f.Source
+	}
 	problems := ValidateMeta(q, sources)
 	if len(q.Design) > 0 {
 		problems = append(problems, ValidateDesign(q.Design, sources)...)

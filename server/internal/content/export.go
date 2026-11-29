@@ -121,6 +121,12 @@ func ToIndex(q store.Question) IndexEntryJSON {
 	}
 }
 
+// IndexFromEntry converts a store index row to the web IndexEntry shape.
+func IndexFromEntry(e store.IndexEntry) IndexEntryJSON {
+	return IndexEntryJSON{ID: e.ID, N: e.N, Title: e.Title, Category: e.Category, SnippetCount: e.SnippetCount,
+		ConceptCount: e.ConceptCount, HasDesign: e.HasDesign, Tagline: e.Tagline, Level: e.Level, Track: e.Track}
+}
+
 func marshalNoEscape(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
