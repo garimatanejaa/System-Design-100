@@ -1,0 +1,10 @@
+node_modules
+.superpowers
+web/out
+.next
+tmp
+.tmp
+*.class
+web/public/data
+.vitest
+web/next-env.d.ts

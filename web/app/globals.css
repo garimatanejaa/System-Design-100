@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+:root,
+:root[data-theme="mocha"] {
+  --ctp-base: #1e1e2e;
+  --ctp-mantle: #181825;
+  --ctp-crust: #11111b;
+  --ctp-text: #cdd6f4;
+  --ctp-subtext: #a6adc8;
+  --ctp-surface0: #313244;
+  --ctp-surface1: #45475a;
+  --ctp-blue: #89b4fa;
+  --ctp-green: #a6e3a1;
+  --ctp-red: #f38ba8;
+  color-scheme: dark;
+}
+
+:root[data-theme="latte"] {
+  --ctp-base: #eff1f5;
+  --ctp-mantle: #e6e9ef;
+  --ctp-crust: #dce0e8;
+  --ctp-text: #4c4f69;
+  --ctp-subtext: #6c6f85;
+  --ctp-surface0: #ccd0da;
+  --ctp-surface1: #bcc0cc;
+  --ctp-blue: #1e66f5;
+  --ctp-green: #40a02b;
+  --ctp-red: #d20f39;
+  color-scheme: light;
+}
+
+body {
+  background: var(--ctp-base);
+  color: var(--ctp-text);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+a {
+  color: var(--ctp-blue);
+}
+
+/* Shiki (defaultColor: false) emits --shiki-light / --shiki-dark per span. */
+.shiki,
+.shiki span {
+  color: var(--shiki-dark);
+}
+.shiki {
+  background-color: var(--ctp-mantle) !important;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+}
+:root[data-theme="latte"] .shiki,
+:root[data-theme="latte"] .shiki span {
+  color: var(--shiki-light);
+}
+
+/* Typing pane: ghost code states over the Shiki html. */
+.typing-ghost .shiki { margin: 0; white-space: pre; tab-size: 4; font-family: ui-monospace, monospace; font-size: 0.875rem; line-height: 1.5; }
+.typing-ghost .tp-p { opacity: 0.45; }
+.typing-ghost .tp-m { opacity: 1; }
+.typing-ghost .shiki span.tp-w { color: var(--ctp-red); background: color-mix(in srgb, var(--ctp-red) 25%, transparent); opacity: 1; }
+:root[data-theme="latte"] .typing-ghost .shiki span.tp-w { color: var(--ctp-red); }
+.typing-ghost .tp-caret { box-shadow: -2px 0 0 var(--ctp-blue); }

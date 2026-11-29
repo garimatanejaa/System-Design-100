@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { TypingPane, TAB_KEY } from "./TypingPane";
+import { readHistory } from "../lib/storage";
+import type { Problem } from "../lib/data";
+
+const code = "int a = 1;\nint b = 2;";
+const html =
+  '<pre class="shiki"><code><span class="line"><span style="--shiki-dark:#f00">int</span><span> a = 1;</span></span>\n<span class="line"><span>int b = 2;</span></span></code></pre>';
+const problem = {
+  id: "q01-x", n: 1, title: "T", category: "c", playbookSection: "Sec A", requirements: [], notes: "", tradeoffs: [],
+  concepts: [], thinkItThrough: { "Why?": ["a"] },
+  snippets: [{ id: "s1", label: "One", code, html, lines: 2, chars: code.length, file: "A.java" }],
+} as unknown as Problem;
+
+const box = () => screen.getByLabelText("Type the snippet here") as HTMLTextAreaElement;
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("TypingPane", () => {
+  it("typing the full snippet shows exact and records history once", () => {
+    render(<TypingPane problem={problem} />);
+    fireEvent.change(box(), { target: { value: code } });
+    expect(screen.getByRole("status").textContent).toContain("exact");
+    // Backspace then retype the last char without Restart: same completion, no new entry.
+    fireEvent.change(box(), { target: { value: code.slice(0, -1) } });
+    fireEvent.change(box(), { target: { value: code } });
+    const h = readHistory();
+    expect(h).toHaveLength(1);
+    expect(h[0]).toMatchObject({ kind: "typing", problemId: "q01-x", refId: "s1", result: "exact" });
+  });
+
+  it("wrong char shows mismatch with the right line", () => {
+    render(<TypingPane problem={problem} />);
+    fireEvent.change(box(), { target: { value: "int a = 1;\nint X" } });
+    expect(screen.getByRole("status").textContent).toContain("mismatch (line 2)");
+    expect(document.querySelectorAll(".tp-w").length).toBe(1);
+  });
+
+  it("ignores paste and over-length input", () => {
+    render(<TypingPane problem={problem} />);
+    const ev = new Event("paste", { bubbles: true, cancelable: true });
+    box().dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    fireEvent.change(box(), { target: { value: code } });
+    fireEvent.change(box(), { target: { value: code + "zz" } });
+    expect(box().value).toBe(code);
+  });
+
+  it("Restart clears input", () => {
+    render(<TypingPane problem={problem} />);
+    fireEvent.change(box(), { target: { value: "int" } });
+    fireEvent.click(screen.getByText("Restart"));
+    expect(box().value).toBe("");
+    expect(screen.getByRole("status").textContent).toContain("0 / 21");
+  });
+
+  it("notes persist across remount and Source footer shows", () => {
+    const { unmount } = render(<TypingPane problem={problem} />);
+    fireEvent.change(screen.getByPlaceholderText("Explain it, or sketch the change…"), { target: { value: "my note" } });
+    unmount();
+    render(<TypingPane problem={problem} />);
+    expect((screen.getByPlaceholderText("Explain it, or sketch the change…") as HTMLTextAreaElement).value).toBe("my note");
+    expect(screen.getByText("Source: Playbook Q1 · Sec A")).toBeTruthy();
+  });
+
+  it("renders and types when storage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("x"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("x"); });
+    render(<TypingPane problem={problem} />);
+    fireEvent.change(box(), { target: { value: "i" } });
+    fireEvent.change(screen.getByPlaceholderText("Explain it, or sketch the change…"), { target: { value: "n" } });
+    expect(screen.getByRole("status").textContent).toContain("1 / 21");
+  });
+
+  it("shows empty state with no snippets", () => {
+    render(<TypingPane problem={{ ...problem, snippets: [] }} />);
+    expect(screen.getByText("No Java snippets for this question yet.")).toBeTruthy();
+  });
+});
+
+const indented = "a {\n    b;\n}";
+const problem2 = {
+  ...problem,
+  snippets: [
+    { id: "s1", label: "One", code: indented, html: "<pre><code>" + indented + "</code></pre>", lines: 3, chars: indented.length, file: "A.java" },
+    { id: "s2", label: "Two", code, html, lines: 2, chars: code.length, file: "B.java" },
+  ],
+} as unknown as Problem;
+
+describe("TypingPane extras", () => {
+  it("Restart then re-complete records a second entry", () => {
+    render(<TypingPane problem={problem} />);
+    fireEvent.change(box(), { target: { value: code } });
+    fireEvent.click(screen.getByText("Restart"));
+    fireEvent.change(box(), { target: { value: code } });
+    expect(readHistory()).toHaveLength(2);
+  });
+
+  it("Tab on appends a tab and advances by the indent unit", () => {
+    render(<TypingPane problem={problem2} />);
+    fireEvent.change(box(), { target: { value: "a {\n" } });
+    expect(fireEvent.keyDown(box(), { key: "Tab" })).toBe(false); // default prevented
+    expect(box().value).toBe("a {\n\t");
+    expect(screen.getByRole("status").textContent).toContain("8 / 12 — match");
+  });
+
+  it("Tab off is not intercepted and leaves input unchanged", () => {
+    render(<TypingPane problem={problem2} />);
+    fireEvent.click(screen.getByLabelText("Tab indents"));
+    fireEvent.change(box(), { target: { value: "a {\n" } });
+    expect(fireEvent.keyDown(box(), { key: "Tab" })).toBe(true);
+    expect(box().value).toBe("a {\n");
+  });
+
+  it("Tab indents toggle persists across remount", () => {
+    const { unmount } = render(<TypingPane problem={problem2} />);
+    expect((screen.getByLabelText("Tab indents") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByLabelText("Tab indents"));
+    expect(JSON.parse(localStorage.getItem(TAB_KEY)!)).toBe(false);
+    unmount();
+    render(<TypingPane problem={problem2} />);
+    expect((screen.getByLabelText("Tab indents") as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("Prev/Next switch snippets", () => {
+    render(<TypingPane problem={problem2} />);
+    expect(screen.getByText("One")).toBeTruthy();
+    expect((screen.getByText("Prev") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("Next"));
+    expect(screen.getByText("Two")).toBeTruthy();
+    expect((screen.getByText("Next") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("Prev"));
+    expect(screen.getByText("One")).toBeTruthy();
+  });
+
+  it("arrow keys are blocked and selection is forced to the end", () => {
+    render(<TypingPane problem={problem} />);
+    fireEvent.change(box(), { target: { value: "int" } });
+    expect(fireEvent.keyDown(box(), { key: "ArrowLeft" })).toBe(false);
+    box().setSelectionRange(0, 1);
+    fireEvent.select(box());
+    expect(box().selectionStart).toBe(3);
+  });
+});
+
+describe("buildGhost with real Shiki output", () => {
+  it("keeps one span per char aligned with code", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { buildGhost } = await import("./TypingPane");
+    const ps = JSON.parse(readFileSync("web/public/data/problems.json", "utf8")) as Problem[];
+    const s = ps[0].snippets[0];
+    const doc = new DOMParser().parseFromString(buildGhost(s.code, s.html), "text/html");
+    const spans = [...doc.querySelectorAll("span[data-s]")];
+    expect(spans.map((x) => x.textContent).join("")).toBe(s.code);
+    expect(doc.querySelector(".shiki")).toBeTruthy();
+  });
+});

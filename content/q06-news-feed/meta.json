@@ -1,0 +1,98 @@
+{
+  "id": "q06-news-feed",
+  "n": 6,
+  "title": "Twitter / News Feed",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Follow and unfollow are idempotent and self-follow is rejected; blank posts are rejected",
+    "Posting by a normal author fans out on write into every follower's bounded home timeline, newest first",
+    "Following someone backfills their recent posts; unfollowing hides their posts immediately",
+    "Authors at or above the celebrity follower threshold are not fanned out; their posts are pulled and merged, deduplicated and ordered, at read time",
+    "Home timeline uses (score, id) cursor pagination: pages concatenate to the single ranked order with no gaps or duplicates, for any Ranker",
+    "Home timelines are bounded in size",
+    "A pluggable Ranker orders the feed (chronological or engagement with time decay); likes are idempotent per user",
+    "User timeline lists an author's own posts",
+    "Concurrent posts and follows lose nothing and duplicate nothing"
+  ],
+  "notes": "Hybrid fan-out. For normal authors the write path pushes the post into each follower's Timeline (a bounded, id-keyed sorted map standing in for a Redis sorted set), so a read is one lookup. Above a follower threshold the write path skips fan-out, because one post would cost millions of writes; readers instead pull the celebrity's authored timeline and merge it with their pushed timeline, deduplicating by post id (which also absorbs the case where an author crosses the threshold mid-life). Unfollow is enforced at read time by filtering on the live follow graph, so no cache cleanup is needed. Ranking is a hook that scores candidates; pagination uses a (score, id, asOf) cursor over the full ranked candidate set, so every page continues one stable order for any ranker. Thread safety: concurrent maps for the graph and indexes, synchronized Timelines, atomic id generator. Follow and post cannot both miss each other because post writes the authored timeline before reading followers, while follow adds the edge before reading the authored timeline.",
+  "tradeoffs": [
+    "Fan-out on write makes reads O(1) but writes O(followers); the celebrity threshold bounds write amplification at the cost of a merge on read",
+    "Bounded timelines cap memory; deep scrolling past the cache falls back to a pull from authors (not modelled here)",
+    "Each page re-ranks the whole bounded candidate set (O(cache) per page) and scores are frozen at the cursor's asOf instant; likes arriving mid-scroll can still reorder items not yet shown",
+    "Unfollow filters at read time so it is instant and cheap, but stale entries still occupy cache slots until they age out",
+    "Dropping below the threshold again would leave a gap in followers' pushed timelines; production uses hysteresis between the up and down thresholds"
+  ],
+  "concepts": [
+    {
+      "id": "fanout-write-vs-read",
+      "title": "Fan-out on write vs read",
+      "question": "When do you precompute timelines and when do you build them on demand?",
+      "notes": "Read:write is 30:1 or more, but follower counts are heavily skewed.",
+      "reference": "Fan-out on write precomputes each follower's timeline: reads are one cache hit, writes cost O(followers). Fan-out on read computes at request time: cheap writes, expensive reads. Use write fan-out by default because traffic is read-heavy, and read-time pull for accounts above a follower threshold, merging the two at read. This hybrid is what Twitter does."
+    },
+    {
+      "id": "celebrity-problem",
+      "title": "Celebrity problem",
+      "question": "An account with 100M followers posts. What breaks and how do you fix it?",
+      "notes": "Write amplification and hot keys.",
+      "reference": "Pushing to 100M timelines takes minutes, floods the queue and delays everyone else. Skip fan-out for such authors and have readers pull their recent posts and merge with the precomputed feed. Dedupe by post id so threshold crossings are harmless."
+    },
+    {
+      "id": "timeline-storage",
+      "title": "Timeline storage and eviction",
+      "question": "What do you store per user and how big can it get?",
+      "notes": "Memory is the cost driver.",
+      "reference": "A bounded sorted set of post ids (not bodies) per user in Redis, a few hundred to a thousand entries, trimmed on insert. Post bodies live in a tweet store/cache hydrated on read. Inactive users' timelines are evicted and rebuilt lazily on next login."
+    },
+    {
+      "id": "cursor-pagination",
+      "title": "Cursor pagination",
+      "question": "Why not offset pagination for a feed?",
+      "notes": "The head of the feed moves while you scroll.",
+      "reference": "New posts shift offsets, causing duplicates and gaps. A cursor (last seen time-sortable id) says 'older than this', which is stable under inserts and index-friendly. Snowflake-style ids make the cursor a single comparable number."
+    },
+    {
+      "id": "ranking-hook",
+      "title": "Ranking",
+      "question": "How do you move from a chronological feed to a ranked one without rewriting the pipeline?",
+      "notes": "Separate candidate generation from scoring.",
+      "reference": "Candidate generation (push cache plus celebrity pull) is independent from a Ranker that scores candidates, typically recency decay times engagement and relationship signals, later an ML model. Keep the ranker a pure function of the post and context so it can be swapped, A/B tested and run in a separate service."
+    }
+  ],
+  "thinkItThrough": {
+    "A user with 50 followers becomes a celebrity with 5M overnight. What happens to existing timelines?": [
+      "Old pushed copies stay in followers' caches",
+      "Read-time merge dedupes by post id, so duplicates cannot appear",
+      "New posts are pulled, not pushed"
+    ],
+    "Someone unfollows an account. Do you scrub their cached timeline?": [
+      "Filter by the live follow graph at read time",
+      "Scrubbing costs O(timeline) writes per unfollow",
+      "Stale entries age out through the capacity bound"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "write-path",
+      "file": "FeedService.java",
+      "startLine": 42,
+      "endLine": 62,
+      "label": "Post fan-out, follow backfill, unfollow"
+    },
+    {
+      "id": "home-read",
+      "file": "FeedService.java",
+      "startLine": 70,
+      "endLine": 100,
+      "label": "Ranked home read with celebrity merge and cursor"
+    },
+    {
+      "id": "timeline",
+      "file": "Timeline.java",
+      "startLine": 8,
+      "endLine": 38,
+      "label": "Bounded id-keyed timeline"
+    }
+  ]
+}

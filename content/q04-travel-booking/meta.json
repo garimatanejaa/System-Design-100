@@ -1,0 +1,89 @@
+{
+  "id": "q04-travel-booking",
+  "n": 4,
+  "title": "Cleartrip / MakeMyTrip (online travel booking)",
+  "category": "A. Deep dives",
+  "playbookSection": "A. Deep dives (Q1 to Q20)",
+  "requirements": [
+    "Search flights by origin, destination and day for a party size, cheapest first",
+    "Dynamic pricing: price rises with occupancy, early-bird discount and last-minute surcharge",
+    "Hold seats for a limited time and lock the price at hold time",
+    "A held or booked seat cannot be granted to anyone else; a failed hold changes nothing",
+    "Holds expire and release their seats; confirming an expired hold fails",
+    "Confirm a hold into a booking only after payment succeeds; a declined payment keeps the hold; if the hold expires while payment is in flight the charge is refunded and nothing is sold",
+    "Cancel a booking, return its seats and refund the paid amount (once); explicit hold release",
+    "Reject unknown flights/seats and duplicate seat requests",
+    "Exactly one buyer wins when many race for the same seat"
+  ],
+  "notes": "The core is the seat lifecycle AVAILABLE -> HELD(expiry) -> BOOKED handled by FlightInventory, one instance per flight. The hold is the inventory-reservation pattern that decouples 'selecting' from 'paying': price is locked in the Hold record, expiry is reclaimed lazily on every inventory operation (a sweeper would just call the same method). PricingStrategy is a Strategy because fare rules differ by airline and change often. Payment is called outside the flight lock so a slow gateway never blocks other shoppers; if the hold expires during payment the service refunds the charge through PaymentGateway.refund and fails the confirm rather than silently double-selling; cancel also refunds. Thread safety: one ReentrantLock per flight guards seat state and holds; the registries are ConcurrentHashMaps; the Demo races 32 threads for one seat.",
+  "tradeoffs": [
+    "Per-flight lock is simple and correct since a booking never spans flights; a hot flight serializes, which is fine because holds are short",
+    "Lazy expiry needs no timer threads but expired holds linger until the next touch; searches also reclaim, so availability stays accurate",
+    "Locking the price at hold time is friendly but exposes the airline to demand shifts for ten minutes",
+    "Charging before confirming means an expiry mid-payment needs a compensating refund (done here); confirming before charging risks unpaid bookings. A real system records a PENDING booking with idempotent payment callbacks and retries a failed refund"
+  ],
+  "concepts": [
+    {
+      "id": "inventory-hold",
+      "title": "Inventory hold pattern",
+      "question": "Why hold inventory instead of booking directly on click, or locking the row during checkout?",
+      "notes": "Checkout takes minutes.",
+      "reference": "A short-lived reservation with an expiry gives the shopper time to pay without holding a database lock. Seats move AVAILABLE to HELD (with TTL) to BOOKED; expiry returns them automatically so abandoned carts do not leak inventory."
+    },
+    {
+      "id": "double-booking",
+      "title": "Preventing double booking",
+      "question": "How do you guarantee two users cannot buy the same seat?",
+      "notes": "Check-then-set is a race.",
+      "reference": "Make check-and-reserve atomic: a lock per flight, or in a database a conditional update (UPDATE ... WHERE status = 'AVAILABLE') or unique constraint on (flight, seat). The loser sees zero rows updated and is told the seat is gone."
+    },
+    {
+      "id": "hold-expiry",
+      "title": "Hold expiry",
+      "question": "How do holds expire without a timer per hold?",
+      "notes": "Cheap and always correct.",
+      "reference": "Store expiresAt and treat expired holds as free: reclaim lazily on each inventory operation, with an optional background sweeper or Redis TTL. Never trust a client to release."
+    },
+    {
+      "id": "payment-ordering",
+      "title": "Payment ordering and failure",
+      "question": "What if payment succeeds after the hold expired?",
+      "notes": "Classic distributed edge case.",
+      "reference": "Make the booking idempotent and keyed by hold id. If confirm fails after a successful charge, refund or retry the seat reservation if still free. Use a saga: hold, charge, confirm, with compensation."
+    },
+    {
+      "id": "search-vs-booking",
+      "title": "Search versus booking consistency",
+      "question": "Search is read-heavy; booking needs strong consistency. How do you split them?",
+      "notes": "Different consistency needs.",
+      "reference": "Serve search from cached/denormalized replicas (stale by seconds is fine, show 'few seats left'), but revalidate availability on the strongly consistent inventory at hold time. Search tolerates staleness, booking never does."
+    }
+  ],
+  "thinkItThrough": {
+    "A payment gateway call takes 8 seconds. Where in the flow do you take the flight lock?": [
+      "Never across the network call",
+      "Hold first, charge outside the lock, confirm under the lock",
+      "What if the hold expired meanwhile"
+    ],
+    "How would you change the design so price quotes can differ per customer segment without touching inventory?": [
+      "PricingStrategy receives context, inventory only stores the locked total",
+      "Hold stores the quoted price"
+    ]
+  },
+  "snippets": [
+    {
+      "id": "inventory-hold",
+      "file": "FlightInventory.java",
+      "startLine": 54,
+      "endLine": 89,
+      "label": "Hold and confirm seats"
+    },
+    {
+      "id": "service-flow",
+      "file": "BookingService.java",
+      "startLine": 42,
+      "endLine": 75,
+      "label": "Search, hold, confirm"
+    }
+  ]
+}
