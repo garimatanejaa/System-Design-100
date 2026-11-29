@@ -21,7 +21,7 @@ describe("build-content", () => {
   it("emits an index entry for q00-sample", () => {
     const index = JSON.parse(readFileSync(join(out, "index.json"), "utf8"));
     const e = index.find((x: { id: string }) => x.id === "q00-sample");
-    expect(e).toEqual({ id: "q00-sample", n: 0, title: "Sample: Greeter", category: "Sample", snippetCount: 2, conceptCount: 1 });
+    expect(e).toEqual({ id: "q00-sample", n: 0, title: "Sample: Greeter", category: "Sample", snippetCount: 2, conceptCount: 1, hasDesign: true });
   });
 
   it("emits highlighted snippets in problems.json", () => {
@@ -35,6 +35,27 @@ describe("build-content", () => {
       expect(s.lines).toBe(s.code.split("\n").length);
       expect(s.file).toMatch(/\.java$/);
     }
+  });
+
+  it("passes the design block through to problems.json", () => {
+    const problems = JSON.parse(readFileSync(join(out, "problems.json"), "utf8"));
+    const p = problems.find((x: { id: string }) => x.id === "q00-sample");
+    const meta = JSON.parse(readFileSync(join(realContent, "q00-sample", "meta.json"), "utf8"));
+    expect(p.design).toEqual(meta.design);
+    expect(p.design.architecture.nodes.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("sets hasDesign false when the design block is absent", async () => {
+    const root = tmp();
+    cpSync(join(realContent, "q00-sample"), join(root, "q00-sample"), { recursive: true });
+    const mp = join(root, "q00-sample", "meta.json");
+    const meta = JSON.parse(readFileSync(mp, "utf8"));
+    delete meta.design;
+    writeFileSync(mp, JSON.stringify(meta));
+    const o = tmp();
+    await buildContent({ contentRoot: root, outDir: o });
+    const index = JSON.parse(readFileSync(join(o, "index.json"), "utf8"));
+    expect(index[0].hasDesign).toBe(false);
   });
 
   it("normalizes CRLF sources", async () => {

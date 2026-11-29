@@ -4,6 +4,15 @@ Static practice site for system-design questions, with verified Java solutions.
 Content lives in `content/` (see `content/README.md` for the authoring contract); the site is a
 Next.js static export in `web/`.
 
+## What you'll see
+
+Each question is a lesson path: **Learn** (requirements, notes, tradeoffs), **Schema** (tables, keys,
+relations, enums), **Design** (animated architecture diagram, request flows, design patterns and why),
+**Type it** (retype the Java with a live timer, WPM and accuracy, confetti on an exact run) and
+**Recall** (concept cards). Locked steps can be skipped; only completed steps count. XP, streak,
+progress and best WPM are stored in your browser only (localStorage), nothing is sent anywhere.
+Questions without a `design` block in their `meta.json` simply skip Schema and Design.
+
 ## Dev commands
 
 ```

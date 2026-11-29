@@ -4,6 +4,18 @@ import type { Problem } from "../lib/data";
 import { matchProgress } from "../lib/typing";
 import { addHistory, storage } from "../lib/storage";
 import { ThinkItThrough } from "./ThinkItThrough";
+import { prefersReducedMotion } from "../lib/motion";
+
+export type TypingHooks = {
+  /** Called for every typed character (including ones later deleted). */
+  onKeystroke?: (correct: boolean) => void;
+  /** Called once per completion of the snippet. */
+  onComplete?: () => void;
+  /** Called when the user presses Restart. */
+  onRestart?: () => void;
+  /** Hide the built-in Prev/Next snippet navigation. */
+  hideNav?: boolean;
+};
 
 export const TAB_KEY = "archetype:tabIndents";
 
@@ -58,14 +70,24 @@ function coverage(code: string, value: string, tabIndents: boolean) {
   return { matched, wrongEnd: matched + (value.length - lo), full };
 }
 
-export function TypingPane({ problem, snippetIndex = 0 }: { problem: Problem; snippetIndex?: number }) {
+export function TypingPane({ problem, snippetIndex = 0, ...hooks }: { problem: Problem; snippetIndex?: number } & TypingHooks) {
   const [idx, setIdx] = useState(snippetIndex);
   if (problem.snippets.length === 0) return <p>No Java snippets for this question yet.</p>;
   const i = Math.min(Math.max(idx, 0), problem.snippets.length - 1);
-  return <SnippetTyper key={problem.snippets[i].id} problem={problem} index={i} onNav={setIdx} />;
+  return <SnippetTyper key={problem.snippets[i].id} problem={problem} index={i} onNav={setIdx} {...hooks} />;
 }
 
-function SnippetTyper({ problem, index, onNav }: { problem: Problem; index: number; onNav: (i: number) => void }) {
+function SnippetTyper({
+  problem, index, onNav, onKeystroke, onComplete, onRestart, hideNav,
+}: { problem: Problem; index: number; onNav: (i: number) => void } & TypingHooks) {
+  const hooksRef = useRef({ onKeystroke, onComplete, onRestart });
+  hooksRef.current = { onKeystroke, onComplete, onRestart };
+  const [shaking, setShaking] = useState(false);
+  useEffect(() => {
+    if (!shaking) return;
+    const t = setTimeout(() => setShaking(false), 400);
+    return () => clearTimeout(t);
+  }, [shaking]);
   const snippet = problem.snippets[index];
   const taRef = useRef<HTMLTextAreaElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
@@ -92,12 +114,23 @@ function SnippetTyper({ problem, index, onNav }: { problem: Problem; index: numb
     if (full.complete && !recorded.current) {
       recorded.current = true;
       addHistory({ at: Date.now(), kind: "typing", problemId: problem.id, refId: snippet.id, result: "exact" });
+      hooksRef.current.onComplete?.();
     }
   }, [full.complete, problem.id, snippet.id]);
 
   const tryChange = useCallback(
     (next: string) => {
       if (next.length > value.length && coverage(snippet.code, next, tabIndents).wrongEnd > snippet.code.length) return;
+      if (next.length > value.length) {
+        // One keystroke per added character: correct iff the whole prefix up to it still matches.
+        let anyWrong = false;
+        for (let n = value.length + 1; n <= next.length; n++) {
+          const ok = coverage(snippet.code, next.slice(0, n), tabIndents).full.ok;
+          if (!ok) anyWrong = true;
+          hooksRef.current.onKeystroke?.(ok);
+        }
+        if (anyWrong && !prefersReducedMotion()) setShaking(true);
+      }
       setValue(next);
     },
     [snippet, tabIndents, value],
@@ -105,6 +138,7 @@ function SnippetTyper({ problem, index, onNav }: { problem: Problem; index: numb
 
   const restart = () => {
     recorded.current = false;
+    hooksRef.current.onRestart?.();
     setValue("");
     taRef.current?.focus();
   };
@@ -117,14 +151,14 @@ function SnippetTyper({ problem, index, onNav }: { problem: Problem; index: numb
     <section aria-label="Typing practice">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-sm font-medium">{snippet.label}</h2>
-        <div className="flex items-center gap-2">
+        {hideNav ? null : <div className="flex items-center gap-2">
           <button className={btn} disabled={index === 0} onClick={() => onNav(index - 1)}>Prev</button>
           <span className="text-xs text-[var(--ctp-subtext)]">{index + 1} / {problem.snippets.length}</span>
           <button className={btn} disabled={index === problem.snippets.length - 1} onClick={() => onNav(index + 1)}>Next</button>
-        </div>
+        </div>}
       </div>
       <div
-        className={`relative rounded ${focused ? "outline-2 outline-[var(--ctp-blue)]" : ""}`}
+        className={`relative rounded ${focused ? "outline-2 outline-[var(--ctp-blue)]" : ""} ${shaking ? "anim-shake shake" : ""}`}
         onClick={() => taRef.current?.focus()}
         data-testid="code-area"
       >

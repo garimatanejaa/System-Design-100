@@ -3,6 +3,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { loadProblems, type Problem } from "../lib/data";
 import { addHistory } from "../lib/storage";
+import { Button } from "./ui/Button";
+
+export type MarkResult = "recalled" | "revisit";
 
 type Concept = Problem["concepts"][number];
 
@@ -82,12 +85,13 @@ function Browse({ current, onSelect }: { current: Problem; onSelect: (conceptId:
   );
 }
 
-function Card({ problem, concept }: { problem: Problem; concept: Concept }) {
+function Card({ problem, concept, onMark }: { problem: Problem; concept: Concept; onMark?: (conceptId: string, result: MarkResult) => void }) {
   const [revealed, setRevealed] = useState(false);
   const [recorded, setRecorded] = useState<string | null>(null);
-  const record = (result: "recalled" | "revisit") => {
+  const record = (result: MarkResult) => {
     addHistory({ at: Date.now(), kind: "concept", problemId: problem.id, refId: concept.id, result });
     setRecorded(result);
+    onMark?.(concept.id, result);
   };
   return (
     <article>
@@ -110,8 +114,8 @@ function Card({ problem, concept }: { problem: Problem; concept: Concept }) {
           <>
             <div className="whitespace-pre-wrap rounded border border-[var(--ctp-surface1)] p-3 text-sm">{concept.reference}</div>
             <div className="mt-2 flex items-center gap-2">
-              <button type="button" onClick={() => record("recalled")} className="rounded bg-[var(--ctp-surface1)] px-3 py-1 text-sm">Recalled</button>
-              <button type="button" onClick={() => record("revisit")} className="rounded bg-[var(--ctp-surface0)] px-3 py-1 text-sm">Revisit</button>
+              <Button onClick={() => record("recalled")} className={recorded === "recalled" ? "anim-pop-in" : ""}>Recalled</Button>
+              <Button variant="secondary" onClick={() => record("revisit")} className={recorded === "revisit" ? "anim-pop-in" : ""}>Revisit</Button>
               {recorded && <span role="status" className="text-sm text-[var(--ctp-subtext)]">Marked {recorded}</span>}
             </div>
           </>
@@ -121,9 +125,17 @@ function Card({ problem, concept }: { problem: Problem; concept: Concept }) {
   );
 }
 
-export function ConceptPane({ problem, initialConceptId }: { problem: Problem; initialConceptId?: string | null }) {
+export function ConceptPane({
+  problem, initialConceptId, conceptId, onMark,
+}: {
+  problem: Problem;
+  initialConceptId?: string | null;
+  /** When set, selects this concept (initial value; unknown ids fall back to the first). */
+  conceptId?: string | null;
+  onMark?: (conceptId: string, result: MarkResult) => void;
+}) {
   const list = problem.concepts;
-  const start = Math.max(0, list.findIndex((c) => c.id === initialConceptId));
+  const start = Math.max(0, list.findIndex((c) => c.id === (conceptId ?? initialConceptId)));
   const [index, setIndex] = useState(start);
   const total = list.length;
   const concept = list[index];
@@ -134,7 +146,7 @@ export function ConceptPane({ problem, initialConceptId }: { problem: Problem; i
         <p className="text-[var(--ctp-subtext)]">No concept questions for this question yet.</p>
       ) : (
         <>
-          <Card key={concept.id} problem={problem} concept={concept} />
+          <Card key={concept.id} problem={problem} concept={concept} onMark={onMark} />
           <div className="mt-4 flex items-center gap-3">
             <button type="button" disabled={index === 0} onClick={() => setIndex(index - 1)} className="rounded bg-[var(--ctp-surface0)] px-3 py-1 text-sm disabled:opacity-40">Prev</button>
             <span className="text-sm">Question {index + 1} / {total}</span>

@@ -72,6 +72,380 @@
       "Stale entries age out through the capacity bound"
     ]
   },
+  "design": {
+    "overview": "Posting writes the post once, then fans it out on write into the bounded home Timeline of every follower, so a normal read is one cache hit. Authors at or above the celebrity threshold skip fan-out; their posts stay in their own authored Timeline and are pulled and merged at read time. home() ranks the merged candidates with a pluggable Ranker and pages with a (score, id, asOf) cursor so every page sees the same snapshot ordering.",
+    "schema": {
+      "tables": [
+        {
+          "name": "users",
+          "purpose": "Account holders; both authors and followers.",
+          "columns": [
+            {
+              "name": "user_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "handle",
+              "type": "varchar(32)",
+              "key": "unique"
+            },
+            {
+              "name": "follower_count",
+              "type": "int",
+              "note": "Denormalised; crossing the celebrity threshold switches the author to pull-on-read"
+            }
+          ]
+        },
+        {
+          "name": "posts",
+          "purpose": "Source of truth for every post; ids are time-sortable (Snowflake style) so id order approximates creation order.",
+          "columns": [
+            {
+              "name": "post_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Snowflake id, strictly increasing per shard"
+            },
+            {
+              "name": "author_id",
+              "type": "bigint",
+              "key": "index",
+              "note": "Author; used to rebuild an author timeline"
+            },
+            {
+              "name": "body",
+              "type": "varchar(512)"
+            },
+            {
+              "name": "status",
+              "type": "varchar(16)",
+              "note": "ACTIVE or DELETED (soft delete so timelines can lazily skip it)"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "follows",
+          "purpose": "Directed follow edges, stored in both directions so fan-out (followers) and read merge (following) are single-partition range scans.",
+          "columns": [
+            {
+              "name": "follower_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with author_id"
+            },
+            {
+              "name": "author_id",
+              "type": "bigint",
+              "key": "index",
+              "note": "Reverse index for followers_of(author)"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "post_likes",
+          "purpose": "One row per (post, user) like; the count feeds the engagement Ranker.",
+          "columns": [
+            {
+              "name": "post_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with user_id makes liking idempotent"
+            },
+            {
+              "name": "user_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "home_timeline",
+          "purpose": "Per-user precomputed feed: a Redis sorted set capped at N entries (member = post_id, score = post_id), trimmed from the old end on every push.",
+          "columns": [
+            {
+              "name": "user_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Redis key home:{user_id}"
+            },
+            {
+              "name": "post_id",
+              "type": "bigint",
+              "key": "fk",
+              "note": "Sorted-set member, references posts.post_id"
+            },
+            {
+              "name": "score",
+              "type": "bigint",
+              "note": "Equal to post_id so out-of-order pushes land in the right slot and duplicates are idempotent"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "users",
+          "to": "posts",
+          "kind": "1-n",
+          "label": "a user authors many posts"
+        },
+        {
+          "from": "users",
+          "to": "follows",
+          "kind": "1-n",
+          "label": "follower side of an edge"
+        },
+        {
+          "from": "users",
+          "to": "follows",
+          "kind": "1-n",
+          "label": "author side of an edge"
+        },
+        {
+          "from": "posts",
+          "to": "post_likes",
+          "kind": "1-n",
+          "label": "a post has many likes"
+        },
+        {
+          "from": "users",
+          "to": "home_timeline",
+          "kind": "1-n",
+          "label": "each user owns one bounded timeline of entries"
+        },
+        {
+          "from": "posts",
+          "to": "home_timeline",
+          "kind": "1-n",
+          "label": "a post is pushed into many timelines"
+        }
+      ],
+      "enums": [
+        {
+          "name": "PostStatus",
+          "usedBy": "posts.status",
+          "values": [
+            {
+              "name": "ACTIVE",
+              "meaning": "Visible and eligible for fan-out and ranking"
+            },
+            {
+              "name": "DELETED",
+              "meaning": "Soft deleted; timelines skip it on read and a janitor trims it later"
+            }
+          ]
+        }
+      ],
+      "storageNote": "Posts and follows live in a sharded store (Cassandra or MySQL) partitioned by author_id for posts and by follower_id for the follow edges, so one author's posts and one user's following list are single-partition reads. Home timelines are Redis sorted sets sharded by user_id because the hot path is a bounded range read, and they are disposable: a lost timeline is rebuilt from follows plus authored timelines."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "client",
+          "label": "Client app",
+          "kind": "client"
+        },
+        {
+          "id": "api",
+          "label": "FeedService API",
+          "kind": "service",
+          "note": "post, follow, like and home(user, limit, cursor)"
+        },
+        {
+          "id": "fanout",
+          "label": "Fan-out workers",
+          "kind": "queue",
+          "note": "Async push of a new post to follower timelines (inline in the sample)"
+        },
+        {
+          "id": "graph",
+          "label": "Follow graph",
+          "kind": "store",
+          "note": "followers and following adjacency"
+        },
+        {
+          "id": "posts",
+          "label": "Post store",
+          "kind": "store",
+          "note": "Source of truth, sharded by author"
+        },
+        {
+          "id": "timeline",
+          "label": "Timeline cache",
+          "kind": "cache",
+          "note": "Redis sorted sets: home and authored timelines"
+        },
+        {
+          "id": "ranker",
+          "label": "Ranker",
+          "kind": "service",
+          "note": "score(post, asOf): chronological or engagement decay"
+        }
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "api",
+          "label": "post / home"
+        },
+        {
+          "from": "api",
+          "to": "posts",
+          "label": "write post"
+        },
+        {
+          "from": "api",
+          "to": "fanout",
+          "label": "enqueue fan-out"
+        },
+        {
+          "from": "fanout",
+          "to": "graph",
+          "label": "followers of author"
+        },
+        {
+          "from": "fanout",
+          "to": "timeline",
+          "label": "push to home timelines"
+        },
+        {
+          "from": "api",
+          "to": "timeline",
+          "label": "read home and celebrity timelines"
+        },
+        {
+          "from": "api",
+          "to": "graph",
+          "label": "following of user"
+        },
+        {
+          "from": "api",
+          "to": "ranker",
+          "label": "score candidates"
+        },
+        {
+          "from": "api",
+          "to": "client",
+          "label": "page + next cursor"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Post (fan-out on write)",
+          "steps": [
+            {
+              "from": "client",
+              "to": "api",
+              "text": "Author posts text; empty text is rejected"
+            },
+            {
+              "from": "api",
+              "to": "posts",
+              "text": "Post gets a time-sortable id and is stored"
+            },
+            {
+              "from": "api",
+              "to": "timeline",
+              "text": "Post is pushed into the author's own timeline"
+            },
+            {
+              "from": "api",
+              "to": "fanout",
+              "text": "Non-celebrity authors only: fan-out job is enqueued"
+            },
+            {
+              "from": "fanout",
+              "to": "graph",
+              "text": "Worker loads the author's followers"
+            },
+            {
+              "from": "fanout",
+              "to": "timeline",
+              "text": "Post id is pushed into each follower's bounded home timeline"
+            }
+          ]
+        },
+        {
+          "name": "Read home feed (hybrid merge)",
+          "steps": [
+            {
+              "from": "client",
+              "to": "api",
+              "text": "Client asks for a page with a limit and an optional cursor"
+            },
+            {
+              "from": "api",
+              "to": "timeline",
+              "text": "Load the precomputed home timeline (push candidates)"
+            },
+            {
+              "from": "api",
+              "to": "graph",
+              "text": "List followed authors to find celebrities"
+            },
+            {
+              "from": "api",
+              "to": "timeline",
+              "text": "Pull each celebrity's authored timeline and merge by post id"
+            },
+            {
+              "from": "api",
+              "to": "ranker",
+              "text": "Score every candidate at the cursor's asOf instant"
+            },
+            {
+              "from": "api",
+              "to": "client",
+              "text": "Return the top page and a (score, id, asOf) cursor, or null on the last page"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Hybrid fan-out (push + pull)",
+        "kind": "distributed",
+        "where": "FeedService, Timeline",
+        "why": "Fan-out on write makes reads a single cache hit, but a celebrity with millions of followers would make every post a write storm; above the threshold FeedService skips the push and merges their timeline at read time.",
+        "alternative": "Pure fan-out on write (write amplification for celebrities) or pure fan-out on read (every feed read hits N authors)."
+      },
+      {
+        "name": "Strategy (Ranker)",
+        "kind": "behavioral",
+        "where": "Ranker",
+        "why": "Ranking changes constantly in a feed product; chronological() and engagement(halfLife) plug in behind one score(post, now) method without touching paging or fan-out.",
+        "alternative": "Hard-coded sort by created time, which makes every ranking experiment a FeedService change."
+      },
+      {
+        "name": "Keyset cursor with snapshot time",
+        "kind": "distributed",
+        "where": "FeedService, Cursor, Page, Scored",
+        "why": "The cursor is (score, id, asOf), so every page re-scores candidates at the same instant and continues strictly after the last item; offset paging would skip or repeat posts as scores and new posts shift.",
+        "alternative": "Offset/limit paging, which duplicates or drops items when the ranking moves between pages."
+      },
+      {
+        "name": "Bounded idempotent timeline",
+        "kind": "structural",
+        "where": "Timeline",
+        "why": "Keyed by post id and capped at capacity, so duplicate pushes (retries) are harmless, follow backfill lands in order, and memory per user is bounded.",
+        "alternative": "Unbounded append-only list per user, which grows forever and duplicates on retry."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "write-path",

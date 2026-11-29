@@ -72,6 +72,360 @@
       "No data is lost and both devices converge to the same file set"
     ]
   },
+  "design": {
+    "overview": "Each device splits changed files into content-defined chunks, hashes them with SHA-256 and asks the server which hashes it lacks, uploading only those. It then commits a new file version naming the version it was based on; the server rejects the commit if the file moved on and the client keeps its bytes as a conflicted copy. Other devices poll a change-log cursor and download only the chunks missing from their local cache. Chunks are reference counted so pruning old versions frees storage safely.",
+    "schema": {
+      "tables": [
+        {
+          "name": "files",
+          "purpose": "One row per path with its current head version number.",
+          "columns": [
+            {
+              "name": "file_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "account_id",
+              "type": "bigint",
+              "key": "index",
+              "note": "Owner namespace"
+            },
+            {
+              "name": "path",
+              "type": "varchar(1024)",
+              "key": "unique",
+              "note": "Unique per account; composite with account_id"
+            },
+            {
+              "name": "head_version",
+              "type": "int",
+              "note": "Compare-and-swap target for optimistic commits"
+            },
+            {
+              "name": "updated_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "file_versions",
+          "purpose": "Immutable version history; an ordered chunk list per version, with tombstones for deletes.",
+          "columns": [
+            {
+              "name": "file_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with version"
+            },
+            {
+              "name": "version",
+              "type": "int",
+              "key": "pk",
+              "note": "Dense per-file sequence"
+            },
+            {
+              "name": "size",
+              "type": "bigint"
+            },
+            {
+              "name": "deleted",
+              "type": "boolean",
+              "note": "Tombstone: empty chunk list"
+            },
+            {
+              "name": "device_id",
+              "type": "varchar(64)",
+              "note": "Device that committed this version"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "version_chunks",
+          "purpose": "Ordered chunk list of each version (a hash may repeat within a version).",
+          "columns": [
+            {
+              "name": "file_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with version and ordinal"
+            },
+            {
+              "name": "version",
+              "type": "int",
+              "key": "pk"
+            },
+            {
+              "name": "ordinal",
+              "type": "int",
+              "key": "pk",
+              "note": "Position of the chunk in the file"
+            },
+            {
+              "name": "chunk_hash",
+              "type": "char(64)",
+              "key": "fk",
+              "note": "SHA-256 hex of the chunk bytes"
+            }
+          ]
+        },
+        {
+          "name": "chunks",
+          "purpose": "Content-addressed chunk index; bytes live in the blob store, this row holds the reference count.",
+          "columns": [
+            {
+              "name": "chunk_hash",
+              "type": "char(64)",
+              "key": "pk",
+              "note": "Name is the hash of the bytes, so dedup and integrity are free"
+            },
+            {
+              "name": "size",
+              "type": "int"
+            },
+            {
+              "name": "ref_count",
+              "type": "int",
+              "note": "One per occurrence in a retained version; zero deletes the blob"
+            },
+            {
+              "name": "blob_key",
+              "type": "varchar(255)",
+              "note": "Location in object storage"
+            }
+          ]
+        },
+        {
+          "name": "change_log",
+          "purpose": "Per-account ordered log of changed paths; devices poll with a cursor.",
+          "columns": [
+            {
+              "name": "account_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with seq"
+            },
+            {
+              "name": "seq",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Monotonic; the device cursor is the last seq it saw"
+            },
+            {
+              "name": "path",
+              "type": "varchar(1024)"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "files",
+          "to": "file_versions",
+          "kind": "1-n",
+          "label": "a file has an immutable version history"
+        },
+        {
+          "from": "file_versions",
+          "to": "version_chunks",
+          "kind": "1-n",
+          "label": "a version is an ordered chunk list"
+        },
+        {
+          "from": "chunks",
+          "to": "version_chunks",
+          "kind": "1-n",
+          "label": "a chunk is shared by many version entries"
+        }
+      ],
+      "enums": [],
+      "storageNote": "Metadata (files, versions, chunk lists, change log) is a relational store sharded by account_id so one account's commits are serialised on a single shard and optimistic checks are cheap row-level compare-and-swaps. Chunk bytes go to an object store keyed by SHA-256, global so identical chunks dedup across accounts when security allows; ref_count updates are transactional with the version insert so retain is all-or-nothing."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "deviceA",
+          "label": "Device A (DeviceClient)",
+          "kind": "client",
+          "note": "Chunk, hash, upload missing, commit"
+        },
+        {
+          "id": "deviceB",
+          "label": "Device B (DeviceClient)",
+          "kind": "client",
+          "note": "Polls cursor, downloads missing chunks"
+        },
+        {
+          "id": "meta",
+          "label": "SyncServer metadata",
+          "kind": "service",
+          "note": "Versions, optimistic commit, change log"
+        },
+        {
+          "id": "chunkstore",
+          "label": "Chunk store",
+          "kind": "store",
+          "note": "Content-addressed blobs with ref counts"
+        },
+        {
+          "id": "metadb",
+          "label": "Metadata DB",
+          "kind": "store",
+          "note": "Files, versions, change log, sharded by account"
+        }
+      ],
+      "edges": [
+        {
+          "from": "deviceA",
+          "to": "meta",
+          "label": "missing(hashes), commit"
+        },
+        {
+          "from": "deviceA",
+          "to": "chunkstore",
+          "label": "upload missing chunks"
+        },
+        {
+          "from": "meta",
+          "to": "chunkstore",
+          "label": "retain / release refs"
+        },
+        {
+          "from": "meta",
+          "to": "metadb",
+          "label": "append version + log"
+        },
+        {
+          "from": "deviceB",
+          "to": "meta",
+          "label": "changesSince(cursor)"
+        },
+        {
+          "from": "meta",
+          "to": "deviceB",
+          "label": "changed paths + latest version"
+        },
+        {
+          "from": "deviceB",
+          "to": "chunkstore",
+          "label": "download missing chunks"
+        },
+        {
+          "from": "meta",
+          "to": "deviceA",
+          "label": "new version or VersionConflict"
+        },
+        {
+          "from": "deviceB",
+          "to": "deviceB",
+          "label": "reassemble from chunks"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Push a change",
+          "steps": [
+            {
+              "from": "deviceA",
+              "to": "meta",
+              "text": "Device chunks the file and asks which of its hashes the server lacks"
+            },
+            {
+              "from": "deviceA",
+              "to": "chunkstore",
+              "text": "Only missing chunks are uploaded, each verified against its hash"
+            },
+            {
+              "from": "deviceA",
+              "to": "meta",
+              "text": "Commit names the base version the device last saw"
+            },
+            {
+              "from": "meta",
+              "to": "chunkstore",
+              "text": "Chunks are retained (all or nothing) for the new version"
+            },
+            {
+              "from": "meta",
+              "to": "metadb",
+              "text": "Version row and change-log entry are appended"
+            },
+            {
+              "from": "meta",
+              "to": "deviceA",
+              "text": "New version number returned, or VersionConflict if the base is stale"
+            }
+          ]
+        },
+        {
+          "name": "Pull changes",
+          "steps": [
+            {
+              "from": "deviceB",
+              "to": "meta",
+              "text": "Device asks for changes since its cursor"
+            },
+            {
+              "from": "meta",
+              "to": "deviceB",
+              "text": "Changed paths and the new cursor are returned with each latest version"
+            },
+            {
+              "from": "deviceB",
+              "to": "chunkstore",
+              "text": "Only chunks absent from the local chunk cache are downloaded"
+            },
+            {
+              "from": "deviceB",
+              "to": "deviceB",
+              "text": "File is reassembled from its ordered chunk list and the base version updated"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Content-defined chunking",
+        "kind": "distributed",
+        "where": "Chunker",
+        "why": "A gear rolling hash cuts where the content says so, so inserting bytes near the start moves only nearby boundaries and later chunks keep their hash and dedup; fixed-size chunks would all shift.",
+        "alternative": "Fixed-size blocks, which re-upload the whole tail after any insertion."
+      },
+      {
+        "name": "Content-addressed store with refcounts",
+        "kind": "distributed",
+        "where": "ChunkStore, Hashes",
+        "why": "A chunk is named by SHA-256 of its bytes, so identical chunks are stored once across files and versions; reference counts free a chunk only when the last version using it is pruned.",
+        "alternative": "Per-file blob copies, or mark-and-sweep GC, which is costly at scale."
+      },
+      {
+        "name": "Optimistic concurrency (version check)",
+        "kind": "concurrency",
+        "where": "SyncServer, VersionConflictException, FileVersion",
+        "why": "Devices edit offline, so a commit carries the expected version and is rejected by a version equality check made under the server's synchronized commit (not a hardware CAS) if the file moved on; no locks are held across the network and no edit is silently overwritten.",
+        "alternative": "Pessimistic file locks, which block offline devices and leak when a device dies."
+      },
+      {
+        "name": "Conflicted copy",
+        "kind": "behavioral",
+        "where": "DeviceClient",
+        "why": "When a push loses the version race the device keeps its bytes under a conflicted-copy name and the server version wins the original path, so concurrent edits are never lost.",
+        "alternative": "Last-writer-wins, which silently drops one user's work."
+      },
+      {
+        "name": "Change-log cursor",
+        "kind": "distributed",
+        "where": "SyncServer, Changes",
+        "why": "Each device remembers an integer cursor into an append-only log and asks only for what changed since, which makes sync incremental and resumable.",
+        "alternative": "Full directory listing diff on every poll."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "cdc",

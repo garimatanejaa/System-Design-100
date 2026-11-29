@@ -72,6 +72,347 @@
       "Ignore heartbeats older than the last seen timestamp"
     ]
   },
+  "design": {
+    "overview": "A video is pre-transcoded into a ladder of renditions cut into 4 second segments. A PlaybackSession estimates throughput with an EWMA and asks the AbrSelector for a rung before each segment, climbing one step at a time with a healthy buffer and dropping straight down when the buffer is thin. Heartbeats persist the resume position (last timestamp wins) and count one view per session after enough clamped watch time.",
+    "schema": {
+      "tables": [
+        {
+          "name": "videos",
+          "purpose": "Catalog metadata for each video.",
+          "columns": [
+            {
+              "name": "video_id",
+              "type": "varchar(32)",
+              "key": "pk"
+            },
+            {
+              "name": "title",
+              "type": "varchar(255)",
+              "key": "index"
+            },
+            {
+              "name": "duration_sec",
+              "type": "int"
+            },
+            {
+              "name": "status",
+              "type": "varchar(16)",
+              "note": "Pipeline state of the upload"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "renditions",
+          "purpose": "The ABR ladder: one row per encoded rung of a video.",
+          "columns": [
+            {
+              "name": "video_id",
+              "type": "varchar(32)",
+              "key": "pk",
+              "note": "Composite pk with name"
+            },
+            {
+              "name": "name",
+              "type": "varchar(16)",
+              "key": "pk",
+              "note": "e.g. 720p"
+            },
+            {
+              "name": "bitrate_kbps",
+              "type": "int",
+              "note": "Ladder is ordered by this ascending"
+            },
+            {
+              "name": "height",
+              "type": "int"
+            },
+            {
+              "name": "manifest_url",
+              "type": "varchar(512)",
+              "note": "Segment playlist on the CDN"
+            }
+          ]
+        },
+        {
+          "name": "resume_positions",
+          "purpose": "Last playback position per user and video, shared across devices.",
+          "columns": [
+            {
+              "name": "user_id",
+              "type": "bigint",
+              "key": "pk",
+              "note": "Composite pk with video_id"
+            },
+            {
+              "name": "video_id",
+              "type": "varchar(32)",
+              "key": "pk"
+            },
+            {
+              "name": "position_sec",
+              "type": "int",
+              "note": "Reset to 0 once 95% watched"
+            },
+            {
+              "name": "client_ts",
+              "type": "bigint",
+              "note": "Heartbeat client timestamp; only newer writes apply"
+            }
+          ]
+        },
+        {
+          "name": "view_counts",
+          "purpose": "Counted views per video, aggregated from sharded counters.",
+          "columns": [
+            {
+              "name": "video_id",
+              "type": "varchar(32)",
+              "key": "pk"
+            },
+            {
+              "name": "shard",
+              "type": "smallint",
+              "key": "pk",
+              "note": "Counter stripe to avoid one hot row"
+            },
+            {
+              "name": "views",
+              "type": "bigint"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "videos",
+          "to": "renditions",
+          "kind": "1-n",
+          "label": "a video has a ladder of renditions"
+        },
+        {
+          "from": "videos",
+          "to": "resume_positions",
+          "kind": "1-n",
+          "label": "a video has a resume row per user"
+        },
+        {
+          "from": "videos",
+          "to": "view_counts",
+          "kind": "1-n",
+          "label": "counter stripes per video"
+        }
+      ],
+      "enums": [
+        {
+          "name": "VideoStatus",
+          "usedBy": "videos.status",
+          "values": [
+            {
+              "name": "UPLOADED",
+              "meaning": "Original stored, not yet transcoded"
+            },
+            {
+              "name": "TRANSCODING",
+              "meaning": "Renditions and segments are being produced"
+            },
+            {
+              "name": "READY",
+              "meaning": "Full ladder available on the CDN, playable"
+            },
+            {
+              "name": "FAILED",
+              "meaning": "Transcode failed and needs a retry"
+            }
+          ]
+        }
+      ],
+      "storageNote": "Metadata and renditions fit a relational store sharded by video_id; segments themselves live in object storage behind a CDN, never in the database. Resume positions are a KV store (DynamoDB or Cassandra) partitioned by user_id since every read and write is per user. View counts are sharded counters (or a Kafka stream aggregated into a counter table) partitioned by video_id so a viral video spreads across stripes."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "player",
+          "label": "Player",
+          "kind": "client",
+          "note": "Estimates throughput, requests segments, sends heartbeats"
+        },
+        {
+          "id": "playback",
+          "label": "PlaybackService",
+          "kind": "service",
+          "note": "Sessions, heartbeats, view counting"
+        },
+        {
+          "id": "catalog",
+          "label": "Catalog",
+          "kind": "store",
+          "note": "Video metadata and ladder"
+        },
+        {
+          "id": "cdn",
+          "label": "CDN",
+          "kind": "external",
+          "note": "Serves 4 second segments per rendition"
+        },
+        {
+          "id": "origin",
+          "label": "Segment storage",
+          "kind": "store",
+          "note": "Object store behind the CDN"
+        },
+        {
+          "id": "resume",
+          "label": "Resume store",
+          "kind": "store",
+          "note": "KV keyed by user and video"
+        },
+        {
+          "id": "views",
+          "label": "View counter",
+          "kind": "cache",
+          "note": "Striped counters per video"
+        }
+      ],
+      "edges": [
+        {
+          "from": "player",
+          "to": "playback",
+          "label": "start / heartbeat"
+        },
+        {
+          "from": "playback",
+          "to": "catalog",
+          "label": "get video + ladder"
+        },
+        {
+          "from": "playback",
+          "to": "resume",
+          "label": "read / update position"
+        },
+        {
+          "from": "playback",
+          "to": "views",
+          "label": "increment once per session"
+        },
+        {
+          "from": "playback",
+          "to": "player",
+          "label": "session + SegmentRequest"
+        },
+        {
+          "from": "player",
+          "to": "cdn",
+          "label": "GET segment at chosen rung"
+        },
+        {
+          "from": "cdn",
+          "to": "origin",
+          "label": "cache miss"
+        },
+        {
+          "from": "cdn",
+          "to": "player",
+          "label": "segment bytes"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Start and stream",
+          "steps": [
+            {
+              "from": "player",
+              "to": "playback",
+              "text": "Player starts a session for a user and video"
+            },
+            {
+              "from": "playback",
+              "to": "catalog",
+              "text": "Video and its ladder are loaded"
+            },
+            {
+              "from": "playback",
+              "to": "resume",
+              "text": "Saved position is read and the session seeks to that segment"
+            },
+            {
+              "from": "playback",
+              "to": "player",
+              "text": "next() picks a rung from the throughput estimate and returns the segment request"
+            },
+            {
+              "from": "player",
+              "to": "cdn",
+              "text": "Player fetches the segment from the CDN"
+            },
+            {
+              "from": "cdn",
+              "to": "origin",
+              "text": "On a miss the CDN pulls from segment storage"
+            },
+            {
+              "from": "cdn",
+              "to": "player",
+              "text": "Segment arrives; its download speed feeds the next ABR decision"
+            }
+          ]
+        },
+        {
+          "name": "Heartbeat and view count",
+          "steps": [
+            {
+              "from": "player",
+              "to": "playback",
+              "text": "Heartbeat with timestamp, position and watched delta; delta is clamped to 15s"
+            },
+            {
+              "from": "playback",
+              "to": "resume",
+              "text": "Position is stored only if the timestamp is newer; 95% watched resets to 0"
+            },
+            {
+              "from": "playback",
+              "to": "views",
+              "text": "Once the session crosses 30s watched, the view counter is incremented exactly once"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Adaptive bitrate with hysteresis",
+        "kind": "behavioral",
+        "where": "AbrSelector, ThroughputEstimator, Rendition",
+        "why": "Network speed fluctuates; an EWMA smooths samples and AbrSelector climbs one rung only with a healthy buffer but drops immediately when the buffer is thin, because a stall costs more than lower resolution.",
+        "alternative": "Pick the highest rung each segment from the last sample, which oscillates and stalls."
+      },
+      {
+        "name": "Last-writer-wins by timestamp",
+        "kind": "distributed",
+        "where": "ResumeStore",
+        "why": "Heartbeats from several devices arrive late or out of order; applying an update only if its timestamp is newer, atomically inside compute, keeps the freshest position.",
+        "alternative": "Blind overwrite, which lets a stale heartbeat rewind a user."
+      },
+      {
+        "name": "Striped counter",
+        "kind": "concurrency",
+        "where": "ViewCounter",
+        "why": "A viral video takes thousands of increments per second; LongAdder stripes the cell so writers do not serialise on one hot counter, summing on read.",
+        "alternative": "A single AtomicLong or a database row increment, which becomes a contention hotspot."
+      },
+      {
+        "name": "Once-per-session idempotent counting",
+        "kind": "behavioral",
+        "where": "PlaybackSession, PlaybackService",
+        "why": "A view counts only after 30 real watched seconds, with deltas clamped and stale timestamps ignored, so replayed or forged heartbeats cannot inflate views.",
+        "alternative": "Count a view on play start, which counts bounces and is trivially gamed."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "abr-selector",
