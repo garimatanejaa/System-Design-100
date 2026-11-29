@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ArrowLeft, PartyPopper, Sparkles, Zap } from "lucide-react";
 import { useState } from "react";
 import type { Problem } from "../../lib/data";
 import {
@@ -81,32 +82,50 @@ export function LessonView({ problem, initialStep, initialConceptId = null, next
     onSkip: curState === "locked" ? skip : undefined,
   };
 
+  const trackClass = problem.track ? `tag-${problem.track.toLowerCase()}` : null;
   return (
-    <div className="mx-auto max-w-3xl px-4 py-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Link href="/" aria-label="Back to all problems" className="text-sm">←</Link>
-        <div className="min-w-[8rem] flex-1">
-          <ProgressBar value={questionFraction(q, steps)} label="Question progress" />
+    <div className="lesson">
+      <div className="lesson-top">
+        <Link href="/" className="back-link" aria-label="Back to all problems">
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>Library</span>
+        </Link>
+        <div className="lesson-pills">
+          <Pill tone="fire" icon={<Zap size={14} />} label={String(streak)} />
+          <Pill tone="xp" icon={<Sparkles size={14} />} label={`${xp} XP`} />
         </div>
-        <Pill tone="fire" icon="🔥" label={String(streak)} />
-        <Pill tone="xp" label={`${xp} XP`} />
       </div>
-      <h1 className="mt-3 text-2xl font-extrabold">{problem.title}</h1>
-      <p className="text-sm text-[var(--ctp-subtext)]">{problem.category}</p>
+      <ProgressBar value={questionFraction(q, steps)} label="Question progress" />
+
+      <header className="lesson-head">
+        <div className="eyebrow">
+          <span>Question {String(problem.n).padStart(2, "0")}</span>
+          {problem.track && trackClass ? <span className={`tag ${trackClass}`}>{problem.track}</span> : null}
+        </div>
+        <h1>{problem.title}</h1>
+        {problem.tagline ? <p className="lesson-tagline">{problem.tagline}</p> : null}
+        <div className="lesson-meta">
+          {problem.level ? <span className="level-chip">{problem.level}</span> : null}
+          <span className="meta-chip">{problem.category}</span>
+        </div>
+      </header>
 
       {finished ? (
-        <div role="status" className="anim-pop-in my-4 rounded-2xl border-2 border-[var(--pd-green)] p-4">
-          <p className="text-lg font-extrabold">Question complete! +{XP_QUESTION} XP</p>
-          <p className="mt-2 flex flex-wrap gap-4">
-            <Link href="/">All problems</Link>
-            {next ? <Link href={`/q/${next.id}/`}>Next: {next.title}</Link> : null}
-          </p>
+        <div role="status" className="complete-card anim-pop-in">
+          <span className="complete-icon" aria-hidden="true"><PartyPopper size={20} /></span>
+          <div>
+            <p className="complete-title">Question complete! +{XP_QUESTION} XP</p>
+            <p className="complete-links">
+              <Link href="/">All problems</Link>
+              {next ? <Link href={`/q/${next.id}/`}>Next: {next.title}</Link> : null}
+            </p>
+          </div>
         </div>
       ) : null}
 
       <LessonPath steps={steps} states={states} current={current} onSelect={setCurrent} />
 
-      <StepFrame key={current} {...frameProps}>
+      <StepFrame key={current} stepNumber={steps.indexOf(current) + 1} stepCount={steps.length} {...frameProps}>
         {current === "learn" ? (
           <LearnStep problem={problem} />
         ) : current === "type" ? (

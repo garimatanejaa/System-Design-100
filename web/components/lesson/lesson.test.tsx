@@ -127,4 +127,24 @@ describe("LessonView", () => {
     render(<LessonView problem={p} />);
     expect(screen.getAllByRole("button", { name: /^continue$/i }).length).toBeGreaterThan(0);
   });
+
+  it("frames the question: back link, eyebrow with number and track, tagline, level, step eyebrow", () => {
+    render(<LessonView problem={{ ...plain, n: 3, track: "Commerce", tagline: "Pitch line", level: "Advanced" } as Problem} />);
+    expect(screen.getByRole("link", { name: /back to all problems/i }).textContent).toContain("Library");
+    expect(screen.getByText("Question 03")).toBeTruthy();
+    expect(screen.getByText("Commerce").className).toContain("tag-commerce");
+    expect(screen.getByText("Pitch line")).toBeTruthy();
+    expect(screen.getByText("Advanced")).toBeTruthy();
+    expect(screen.getByText("Step 1 of 3")).toBeTruthy();
+  });
+
+  it("marks stepper states for styling: current, done, locked, skipped", () => {
+    render(<LessonView problem={plain} />);
+    const items = () => nodes().map((b) => b.closest("li")!);
+    expect(items()[0].getAttribute("data-current")).toBe("true");
+    expect(items()[1].getAttribute("data-state")).toBe("locked");
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    expect(items()[0].getAttribute("data-state")).toBe("done");
+    expect(items()[1].getAttribute("data-current")).toBe("true");
+  });
 });

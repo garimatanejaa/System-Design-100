@@ -15,7 +15,7 @@ export function burst(kind: BurstKind): void {
         startVelocity: 35,
         ticks: 90,
         origin: { y: 0.7 },
-        colors: ["#58cc02", "#1cb0f6", "#ffc800", "#ff4b4b"],
+        colors: ["#0b6b3a", "#3fb97a", "#8be0b0", "#f6c945", "#f08a7e"],
         disableForReducedMotion: true,
       });
     })

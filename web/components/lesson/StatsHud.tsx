@@ -27,11 +27,11 @@ export function StatsHud({ run, now = Date.now, correctChars }: StatsHudProps) {
 
   const ms = elapsedMs(run, now());
   const chars = correctChars ?? Math.max(0, run.keystrokes - run.errors);
-  const tile = "flex-1 rounded-2xl border-2 border-[var(--ctp-surface1)] bg-[var(--pd-card)] px-3 py-2 text-center";
-  const label = "text-xs font-extrabold tracking-wide text-[var(--ctp-subtext)]";
-  const val = "text-xl font-extrabold text-[var(--ctp-text)] tabular-nums";
+  const tile = "stat-tile";
+  const label = "stat-label";
+  const val = "stat-value";
   return (
-    <div className="mb-3 flex gap-2" data-testid="stats-hud">
+    <div className="mb-4 grid grid-cols-3 gap-3" data-testid="stats-hud">
       <div className={tile}><div className={label}>TIME</div><div className={val} data-testid="hud-time">{formatTime(ms)}</div></div>
       <div className={tile}><div className={label}>WPM</div><div className={val} data-testid="hud-wpm">{wpm(chars, ms)}</div></div>
       <div className={tile}><div className={label}>ACCURACY</div><div className={val} data-testid="hud-acc">{accuracy(run)}%</div></div>

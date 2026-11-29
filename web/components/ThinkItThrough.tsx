@@ -9,8 +9,8 @@ export function ThinkItThrough({ prompts, storageKey }: { prompts: string[]; sto
     return typeof v === "string" ? v : "";
   });
   return (
-    <details className="mt-4 rounded border border-[var(--ctp-surface1)] p-3">
-      <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-[var(--ctp-blue)]">
+    <details className="mt-4 rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">
+      <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-[var(--focus)]">
         Think it through
       </summary>
       {prompts.length > 0 && (
@@ -22,7 +22,7 @@ export function ThinkItThrough({ prompts, storageKey }: { prompts: string[]; sto
       )}
       <textarea
         aria-label="Notes"
-        className="mt-3 h-28 w-full rounded border border-[var(--ctp-surface1)] bg-[var(--ctp-mantle)] p-2 text-sm"
+        className="mt-3 h-28 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 text-sm"
         placeholder="Explain it, or sketch the change…"
         value={text}
         onChange={(e) => {
@@ -30,7 +30,7 @@ export function ThinkItThrough({ prompts, storageKey }: { prompts: string[]; sto
           storage.set(storageKey, e.target.value);
         }}
       />
-      <p className="mt-1 text-xs text-[var(--ctp-subtext)]">Notes saved on this device.</p>
+      <p className="mt-1 text-xs text-[var(--muted)]">Notes saved on this device.</p>
     </details>
   );
 }

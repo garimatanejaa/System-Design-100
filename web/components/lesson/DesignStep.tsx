@@ -5,12 +5,12 @@ import { PatternCards } from "./PatternCards";
 
 export function DesignStep({ design }: { design: Design }) {
   return (
-    <div className="space-y-5">
-      <p>{design.overview}</p>
+    <div className="space-y-6">
+      <p className="lede">{design.overview}</p>
       <ArchitectureDiagram architecture={design.architecture} />
       {design.patterns.length > 0 ? (
         <div>
-          <h3 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-[var(--ctp-subtext)]">Patterns</h3>
+          <h3 className="sec-label">Patterns</h3>
           <PatternCards patterns={design.patterns} />
         </div>
       ) : null}
