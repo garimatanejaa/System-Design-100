@@ -1,0 +1,27 @@
+/* Styles for the Design and Schema steps (flow dots, card flip, diagram scroll). */
+.arch-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.arch-svg { display: block; min-width: max-content; }
+.arch-edge { stroke: var(--ctp-subtext); stroke-width: 2; fill: none; }
+.arch-edge[data-active-edge="true"] { stroke: var(--pd-blue-text); stroke-width: 4; }
+.arch-arrow { fill: var(--ctp-subtext); }
+.arch-node-label { fill: var(--ctp-text); font-weight: 800; font-size: 14px; }
+.arch-edge-label { fill: var(--ctp-subtext); font-size: 11px; font-weight: 700; paint-order: stroke; stroke: var(--ctp-base); stroke-width: 4px; }
+
+.flow-dot { fill: var(--pd-yellow); stroke: var(--ctp-crust); stroke-width: 2; animation: flow-dot 1.1s ease-in-out infinite; }
+@keyframes flow-dot {
+  0% { transform: translate(var(--x0), var(--y0)); opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translate(var(--x1), var(--y1)); opacity: 0; }
+}
+
+.flip-card { perspective: 800px; }
+.flip-inner { position: relative; display: grid; transition: transform 0.45s; transform-style: preserve-3d; }
+.flip-card[data-flipped="true"] .flip-inner { transform: rotateY(180deg); }
+.flip-face { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.flip-back { transform: rotateY(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-dot { animation: none; }
+  .flip-inner { transition: none; }
+}
