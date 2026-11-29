@@ -69,6 +69,286 @@
       "Race: two claimants, only one putIfAbsent wins"
     ]
   },
+  "design": {
+    "overview": "A client POSTs a long URL (optionally with a custom alias and TTL). UrlShortener validates it, takes the alias or asks the CodeGenerator for the next id, and claims the code with an atomic putIfAbsent on the store. The generator leases blocks of ids from a central allocator so the hot path is process-local, then scrambles each id with a multiplicative bijection and Base62-encodes it into a 7-character code. A redirect is a point read by code that returns HTTP 302, lazily deletes expired rows and bumps a click counter.",
+    "schema": {
+      "tables": [
+        {
+          "name": "short_urls",
+          "purpose": "One row per short code; the redirect hot path is a single-key read by code.",
+          "columns": [
+            {
+              "name": "code",
+              "type": "varchar(20)",
+              "key": "pk",
+              "note": "Base62 code or custom alias; the partition key"
+            },
+            {
+              "name": "long_url",
+              "type": "varchar(2048)",
+              "note": "Validated absolute http(s) target"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            },
+            {
+              "name": "expires_at",
+              "type": "timestamp",
+              "note": "NULL means never expires; also drives the store TTL/sweeper"
+            },
+            {
+              "name": "owner_id",
+              "type": "bigint",
+              "key": "index",
+              "note": "Optional account that created it, for listing and delete"
+            }
+          ]
+        },
+        {
+          "name": "id_blocks",
+          "purpose": "Central allocator row the BlockLease models: each app server atomically advances it to lease a disjoint id range.",
+          "columns": [
+            {
+              "name": "allocator",
+              "type": "varchar(32)",
+              "key": "pk",
+              "note": "Single logical counter name"
+            },
+            {
+              "name": "next_block_start",
+              "type": "bigint",
+              "note": "First id of the next unleased block"
+            },
+            {
+              "name": "block_size",
+              "type": "int",
+              "note": "Ids handed out per lease"
+            }
+          ]
+        },
+        {
+          "name": "click_counts",
+          "purpose": "Aggregated click totals per code, flushed from in-process LongAdders or a click-event stream.",
+          "columns": [
+            {
+              "name": "code",
+              "type": "varchar(20)",
+              "key": "pk"
+            },
+            {
+              "name": "clicks",
+              "type": "bigint",
+              "note": "Running total; eventually consistent with redirects"
+            },
+            {
+              "name": "updated_at",
+              "type": "timestamp"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "click_counts",
+          "to": "short_urls",
+          "kind": "1-1",
+          "label": "one counter row per code"
+        },
+        {
+          "from": "id_blocks",
+          "to": "short_urls",
+          "kind": "1-n",
+          "label": "leased ids become codes after scrambling"
+        }
+      ],
+      "enums": [],
+      "storageNote": "short_urls is a key-value workload (point get/put/delete, no joins), so a wide-column or KV store such as DynamoDB or Cassandra fits (the UrlStore interface documents this). Partition by code: the scrambled ids spread codes uniformly, avoiding hot shards, and putIfAbsent maps to a conditional write. id_blocks is a tiny strongly consistent row (ZooKeeper or one SQL row) touched once per block, not per request."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "client",
+          "label": "Browser / API client",
+          "kind": "client"
+        },
+        {
+          "id": "app",
+          "label": "UrlShortener app server",
+          "kind": "service",
+          "note": "Validates URLs, claims codes, resolves redirects"
+        },
+        {
+          "id": "gen",
+          "label": "CounterCodeGenerator",
+          "kind": "service",
+          "note": "In-process cursor over a leased id block, then multiply-mask and Base62"
+        },
+        {
+          "id": "lease",
+          "label": "Block allocator",
+          "kind": "store",
+          "note": "Central counter (ZooKeeper or DB row) handing out disjoint id blocks"
+        },
+        {
+          "id": "store",
+          "label": "URL store",
+          "kind": "store",
+          "note": "KV store sharded by code; atomic putIfAbsent"
+        },
+        {
+          "id": "clicks",
+          "label": "Click counters",
+          "kind": "cache",
+          "note": "Per-code LongAdder, flushed asynchronously"
+        }
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "app",
+          "label": "shorten / GET code"
+        },
+        {
+          "from": "app",
+          "to": "client",
+          "label": "code / 302"
+        },
+        {
+          "from": "app",
+          "to": "gen",
+          "label": "next()"
+        },
+        {
+          "from": "gen",
+          "to": "app",
+          "label": "code"
+        },
+        {
+          "from": "gen",
+          "to": "lease",
+          "label": "lease block"
+        },
+        {
+          "from": "app",
+          "to": "store",
+          "label": "putIfAbsent / get / delete"
+        },
+        {
+          "from": "store",
+          "to": "app",
+          "label": "row / result"
+        },
+        {
+          "from": "app",
+          "to": "clicks",
+          "label": "increment"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Create short URL",
+          "steps": [
+            {
+              "from": "client",
+              "to": "app",
+              "text": "Client submits long URL with optional custom alias and TTL"
+            },
+            {
+              "from": "app",
+              "to": "gen",
+              "text": "No alias given: ask the generator for the next code"
+            },
+            {
+              "from": "gen",
+              "to": "lease",
+              "text": "Only when the local block is exhausted, lease the next id block"
+            },
+            {
+              "from": "gen",
+              "to": "app",
+              "text": "Return Base62 of (id * multiplier) masked to 41 bits"
+            },
+            {
+              "from": "app",
+              "to": "store",
+              "text": "claim: free an expired holder, then putIfAbsent; retry up to 5 codes on collision"
+            },
+            {
+              "from": "store",
+              "to": "app",
+              "text": "true if the code was free, false if taken (alias taken is an error)"
+            },
+            {
+              "from": "app",
+              "to": "client",
+              "text": "Return the short code"
+            }
+          ]
+        },
+        {
+          "name": "Redirect",
+          "steps": [
+            {
+              "from": "client",
+              "to": "app",
+              "text": "GET /{code}"
+            },
+            {
+              "from": "app",
+              "to": "store",
+              "text": "Point read by code"
+            },
+            {
+              "from": "store",
+              "to": "app",
+              "text": "Row, or miss"
+            },
+            {
+              "from": "app",
+              "to": "clicks",
+              "text": "Live link: increment the code's click counter"
+            },
+            {
+              "from": "app",
+              "to": "client",
+              "text": "HTTP 302 to the long URL; expired rows are lazily deleted and answer not found"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Block lease (range allocation)",
+        "kind": "distributed",
+        "where": "CounterCodeGenerator, BlockLease",
+        "why": "Every server needs globally unique ids without a network call per shorten. Leasing a block of ids from one allocator makes the hot path an in-process cursor and gives disjoint ranges to every node.",
+        "alternative": "A per-request atomic increment on a central counter: simple but one network round trip and a bottleneck per create. Random codes would need collision retries at scale."
+      },
+      {
+        "name": "Atomic putIfAbsent claim",
+        "kind": "concurrency",
+        "where": "UrlStore, InMemoryUrlStore, UrlShortener",
+        "why": "Custom aliases and generated codes can race. putIfAbsent makes the uniqueness check and write one atomic step, so exactly one creator wins.",
+        "alternative": "Check-then-insert under an application lock: does not hold across servers and serializes unrelated creates."
+      },
+      {
+        "name": "Strategy",
+        "kind": "behavioral",
+        "where": "CodeGenerator, CounterCodeGenerator",
+        "why": "Code generation is behind an interface so the counter+Base62 scheme can be swapped for hash-based or random codes without touching UrlShortener.",
+        "alternative": "Hardcode the generator in the service: simpler but blocks testing with deterministic codes."
+      },
+      {
+        "name": "Bijective scrambling",
+        "kind": "creational",
+        "where": "CounterCodeGenerator, Base62",
+        "why": "Sequential ids would make codes guessable and enumerable. An odd multiplier modulo 2^41 is invertible, so scrambled codes never collide yet look random and stay within 7 characters.",
+        "alternative": "Hashing the URL: shorter to reason about but collisions need handling and the same URL cannot get distinct codes."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "base62",

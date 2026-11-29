@@ -70,6 +70,415 @@
       "Hold stores the quoted price"
     ]
   },
+  "design": {
+    "overview": "Searching filters flights by route, day and free seats, priced by a PricingStrategy that reads current occupancy. Choosing seats creates a Hold: under a per-flight lock the seats flip from AVAILABLE to HELD, the price is locked and a 10 minute expiry is set. On confirm, the payment gateway is charged outside the lock, then the hold is converted so seats become BOOKED and a Booking is recorded; if the hold expired mid-payment the charge is refunded. Expired holds are reclaimed lazily on the next operation.",
+    "schema": {
+      "tables": [
+        {
+          "name": "flights",
+          "purpose": "Scheduled flights with route, departure and base fare.",
+          "columns": [
+            {
+              "name": "flight_id",
+              "type": "varchar(16)",
+              "key": "pk"
+            },
+            {
+              "name": "origin",
+              "type": "char(3)",
+              "key": "index",
+              "note": "IATA code; with destination and departure date drives search"
+            },
+            {
+              "name": "destination",
+              "type": "char(3)",
+              "key": "index"
+            },
+            {
+              "name": "departure",
+              "type": "timestamp",
+              "key": "index"
+            },
+            {
+              "name": "base_fare_cents",
+              "type": "bigint"
+            },
+            {
+              "name": "capacity",
+              "type": "int",
+              "note": "Derived from seat map"
+            }
+          ]
+        },
+        {
+          "name": "seats",
+          "purpose": "Seat inventory per flight; one row per seat with its current state. The row-level lock/CAS point.",
+          "columns": [
+            {
+              "name": "flight_id",
+              "type": "varchar(16)",
+              "key": "pk",
+              "note": "Composite pk (flight_id, seat_id)"
+            },
+            {
+              "name": "seat_id",
+              "type": "varchar(8)",
+              "key": "pk"
+            },
+            {
+              "name": "state",
+              "type": "varchar(12)",
+              "key": "index",
+              "note": "AVAILABLE, HELD or BOOKED"
+            },
+            {
+              "name": "hold_id",
+              "type": "varchar(32)",
+              "key": "fk",
+              "note": "Set while HELD"
+            },
+            {
+              "name": "version",
+              "type": "bigint",
+              "note": "Optimistic version for compare-and-set updates"
+            }
+          ]
+        },
+        {
+          "name": "holds",
+          "purpose": "Temporary reservation with the price locked at hold time.",
+          "columns": [
+            {
+              "name": "hold_id",
+              "type": "varchar(32)",
+              "key": "pk",
+              "note": "flight_id + -h + counter"
+            },
+            {
+              "name": "flight_id",
+              "type": "varchar(16)",
+              "key": "fk"
+            },
+            {
+              "name": "user_id",
+              "type": "varchar(36)",
+              "key": "index"
+            },
+            {
+              "name": "total_cents",
+              "type": "bigint",
+              "note": "Per-seat price at hold time times seats"
+            },
+            {
+              "name": "expires_at",
+              "type": "timestamp",
+              "key": "index",
+              "note": "Sweeper scans for expired holds"
+            }
+          ]
+        },
+        {
+          "name": "bookings",
+          "purpose": "Paid, confirmed reservations.",
+          "columns": [
+            {
+              "name": "booking_id",
+              "type": "varchar(16)",
+              "key": "pk"
+            },
+            {
+              "name": "flight_id",
+              "type": "varchar(16)",
+              "key": "fk"
+            },
+            {
+              "name": "user_id",
+              "type": "varchar(36)",
+              "key": "index"
+            },
+            {
+              "name": "paid_cents",
+              "type": "bigint"
+            },
+            {
+              "name": "payment_ref",
+              "type": "varchar(64)",
+              "key": "unique",
+              "note": "Gateway charge id; idempotency for refunds"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "booking_seats",
+          "purpose": "Seats belonging to a booking.",
+          "columns": [
+            {
+              "name": "booking_id",
+              "type": "varchar(16)",
+              "key": "fk"
+            },
+            {
+              "name": "flight_id",
+              "type": "varchar(16)",
+              "key": "fk"
+            },
+            {
+              "name": "seat_id",
+              "type": "varchar(8)",
+              "key": "unique",
+              "note": "With flight_id: a seat can be booked only once"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "flights",
+          "to": "seats",
+          "kind": "1-n",
+          "label": "fixed seat map"
+        },
+        {
+          "from": "flights",
+          "to": "holds",
+          "kind": "1-n",
+          "label": "holds against a flight"
+        },
+        {
+          "from": "holds",
+          "to": "seats",
+          "kind": "1-n",
+          "label": "hold covers held seats"
+        },
+        {
+          "from": "flights",
+          "to": "bookings",
+          "kind": "1-n",
+          "label": "bookings on a flight"
+        },
+        {
+          "from": "bookings",
+          "to": "booking_seats",
+          "kind": "1-n",
+          "label": "seats in a booking"
+        }
+      ],
+      "enums": [
+        {
+          "name": "State",
+          "usedBy": "FlightInventory",
+          "values": [
+            {
+              "name": "AVAILABLE",
+              "meaning": "Seat is free to hold or book"
+            },
+            {
+              "name": "HELD",
+              "meaning": "Reserved for a paying user until the hold expires (10 minutes)"
+            },
+            {
+              "name": "BOOKED",
+              "meaning": "Paid and confirmed; only a cancel returns it to AVAILABLE"
+            }
+          ]
+        }
+      ],
+      "storageNote": "Seat state demands strong consistency and transactions, so a relational store (or a strongly consistent shard) is used. Shard by flight_id: a hold or confirm touches seats of one flight only, so contention stays inside one shard and different flights never block each other, as with the per-flight lock. The seats update is a conditional write (state = AVAILABLE, or version check) so two buyers cannot take a seat. Search reads can use a replica or a search index."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "client",
+          "label": "Web / mobile app",
+          "kind": "client"
+        },
+        {
+          "id": "svc",
+          "label": "BookingService",
+          "kind": "service",
+          "note": "Search, hold, confirm, cancel orchestration"
+        },
+        {
+          "id": "inv",
+          "label": "FlightInventory",
+          "kind": "service",
+          "note": "Per-flight seat state machine under a lock"
+        },
+        {
+          "id": "price",
+          "label": "PricingStrategy",
+          "kind": "service",
+          "note": "Occupancy and lead-time based fare"
+        },
+        {
+          "id": "db",
+          "label": "Inventory database",
+          "kind": "store",
+          "note": "flights, seats, holds, bookings sharded by flight_id"
+        },
+        {
+          "id": "pay",
+          "label": "Payment gateway",
+          "kind": "external"
+        }
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "svc",
+          "label": "search / hold / confirm"
+        },
+        {
+          "from": "svc",
+          "to": "client",
+          "label": "offers / hold / booking"
+        },
+        {
+          "from": "svc",
+          "to": "inv",
+          "label": "hold, confirm, release"
+        },
+        {
+          "from": "inv",
+          "to": "svc",
+          "label": "hold / seats"
+        },
+        {
+          "from": "inv",
+          "to": "price",
+          "label": "quote"
+        },
+        {
+          "from": "inv",
+          "to": "db",
+          "label": "seat state writes"
+        },
+        {
+          "from": "svc",
+          "to": "pay",
+          "label": "charge / refund"
+        },
+        {
+          "from": "pay",
+          "to": "svc",
+          "label": "approved / declined"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Hold seats",
+          "steps": [
+            {
+              "from": "client",
+              "to": "svc",
+              "text": "Customer picks seats on a flight"
+            },
+            {
+              "from": "svc",
+              "to": "inv",
+              "text": "Request a hold with a 10 minute TTL"
+            },
+            {
+              "from": "inv",
+              "to": "price",
+              "text": "Compute the per-seat price from current occupancy; it is locked into the hold"
+            },
+            {
+              "from": "inv",
+              "to": "db",
+              "text": "Under the flight lock reclaim expired holds, check all seats AVAILABLE, flip them to HELD, store the hold"
+            },
+            {
+              "from": "inv",
+              "to": "svc",
+              "text": "Return the Hold, or SeatUnavailableException if any seat is taken"
+            },
+            {
+              "from": "svc",
+              "to": "client",
+              "text": "Show the locked price and expiry countdown"
+            }
+          ]
+        },
+        {
+          "name": "Confirm and pay",
+          "steps": [
+            {
+              "from": "client",
+              "to": "svc",
+              "text": "Customer submits payment for the hold"
+            },
+            {
+              "from": "svc",
+              "to": "pay",
+              "text": "Charge the locked total outside the flight lock"
+            },
+            {
+              "from": "pay",
+              "to": "svc",
+              "text": "Approved (declined leaves the hold in place)"
+            },
+            {
+              "from": "svc",
+              "to": "inv",
+              "text": "Convert the hold: seats HELD to BOOKED if the hold is still live"
+            },
+            {
+              "from": "inv",
+              "to": "db",
+              "text": "Persist BOOKED seats and remove the hold; on HoldExpiredException the service refunds the charge"
+            },
+            {
+              "from": "svc",
+              "to": "client",
+              "text": "Return the Booking"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Reservation hold with TTL",
+        "kind": "distributed",
+        "where": "Hold, FlightInventory, BookingService",
+        "why": "Payment takes minutes; a time-boxed hold protects seats so two shoppers cannot pay for the same seat, and abandoned carts free themselves.",
+        "alternative": "Book on payment success only: two users can pay and one must be refunded, a bad experience."
+      },
+      {
+        "name": "Per-flight lock",
+        "kind": "concurrency",
+        "where": "FlightInventory",
+        "why": "Seat state changes for one flight serialize on a ReentrantLock, so double-booking is impossible while different flights never contend.",
+        "alternative": "One global lock: correct but throttles all flights."
+      },
+      {
+        "name": "Strategy",
+        "kind": "behavioral",
+        "where": "PricingStrategy, DynamicPricing",
+        "why": "Fares depend on occupancy and days to departure; a pure strategy keeps pricing testable and swappable.",
+        "alternative": "Price inline in the inventory: couples seat logic to fare rules."
+      },
+      {
+        "name": "Compensating action (saga)",
+        "kind": "distributed",
+        "where": "BookingService, PaymentGateway, HoldExpiredException",
+        "why": "Charge and seat confirmation cannot be one transaction; if the hold expired after charging, the refund undoes the payment.",
+        "alternative": "Hold the flight lock across the payment call: blocks all buyers on a slow gateway."
+      },
+      {
+        "name": "Lazy expiry",
+        "kind": "behavioral",
+        "where": "FlightInventory, Hold",
+        "why": "Expired holds are reclaimed at the start of each operation, so no background timer is needed for correctness.",
+        "alternative": "A timer per hold: many timers and extra races with confirm."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "inventory-hold",

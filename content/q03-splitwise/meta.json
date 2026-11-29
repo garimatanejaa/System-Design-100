@@ -71,6 +71,365 @@
       "Pairwise view hides the cycle, net view reveals it"
     ]
   },
+  "design": {
+    "overview": "Users add expenses specifying a payer, a total in cents and a SplitStrategy (equal, exact or percent) that turns the total into per-person shares summing exactly to it. Splitwise records the immutable Expense and updates a pairwise net-debt ledger, netting opposite debts so only one direction per pair exists. Settling a payment adjusts the same ledger. To clear a group, net balances per user are computed and DebtSimplifier greedily matches the largest debtor with the largest creditor to produce few Transfers.",
+    "schema": {
+      "tables": [
+        {
+          "name": "users",
+          "purpose": "Registered users.",
+          "columns": [
+            {
+              "name": "user_id",
+              "type": "varchar(36)",
+              "key": "pk"
+            },
+            {
+              "name": "name",
+              "type": "varchar(100)"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "expenses",
+          "purpose": "Immutable record of one expense: who paid and the total.",
+          "columns": [
+            {
+              "name": "expense_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "payer_id",
+              "type": "varchar(36)",
+              "key": "fk",
+              "note": "users.user_id"
+            },
+            {
+              "name": "total_cents",
+              "type": "bigint",
+              "note": "Integer cents, never floats"
+            },
+            {
+              "name": "description",
+              "type": "varchar(255)"
+            },
+            {
+              "name": "split_type",
+              "type": "varchar(16)",
+              "note": "How the shares were derived"
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp",
+              "key": "index"
+            }
+          ]
+        },
+        {
+          "name": "expense_shares",
+          "purpose": "Each participant's share of an expense; shares sum to expenses.total_cents.",
+          "columns": [
+            {
+              "name": "expense_id",
+              "type": "bigint",
+              "key": "fk",
+              "note": "expenses.expense_id"
+            },
+            {
+              "name": "user_id",
+              "type": "varchar(36)",
+              "key": "fk",
+              "note": "The participant owing this share"
+            },
+            {
+              "name": "share_cents",
+              "type": "bigint"
+            }
+          ]
+        },
+        {
+          "name": "debts",
+          "purpose": "Net pairwise ledger: one row per ordered pair with the amount debtor owes creditor, opposite directions netted.",
+          "columns": [
+            {
+              "name": "debtor_id",
+              "type": "varchar(36)",
+              "key": "pk",
+              "note": "Composite pk (debtor_id, creditor_id)"
+            },
+            {
+              "name": "creditor_id",
+              "type": "varchar(36)",
+              "key": "fk"
+            },
+            {
+              "name": "cents",
+              "type": "bigint",
+              "note": "Always positive; row deleted at zero"
+            },
+            {
+              "name": "updated_at",
+              "type": "timestamp"
+            }
+          ]
+        },
+        {
+          "name": "settlements",
+          "purpose": "Cash payments made outside the app, applied against debts.",
+          "columns": [
+            {
+              "name": "settlement_id",
+              "type": "bigint",
+              "key": "pk"
+            },
+            {
+              "name": "from_user",
+              "type": "varchar(36)",
+              "key": "fk"
+            },
+            {
+              "name": "to_user",
+              "type": "varchar(36)",
+              "key": "fk"
+            },
+            {
+              "name": "cents",
+              "type": "bigint"
+            },
+            {
+              "name": "settled_at",
+              "type": "timestamp"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "expenses",
+          "to": "users",
+          "kind": "1-n",
+          "label": "payer pays many expenses"
+        },
+        {
+          "from": "expenses",
+          "to": "expense_shares",
+          "kind": "1-n",
+          "label": "split into per-user shares"
+        },
+        {
+          "from": "expense_shares",
+          "to": "users",
+          "kind": "1-n",
+          "label": "user owes shares"
+        },
+        {
+          "from": "debts",
+          "to": "users",
+          "kind": "n-n",
+          "label": "debtor and creditor are users"
+        },
+        {
+          "from": "settlements",
+          "to": "users",
+          "kind": "n-n",
+          "label": "payer and payee are users"
+        }
+      ],
+      "enums": [
+        {
+          "name": "SplitType",
+          "usedBy": "expenses.split_type",
+          "values": [
+            {
+              "name": "EQUAL",
+              "meaning": "Total divided evenly; leftover cents go one each to the first participants (EqualSplit)"
+            },
+            {
+              "name": "EXACT",
+              "meaning": "Caller supplies each amount; must sum to the total (ExactSplit)"
+            },
+            {
+              "name": "PERCENT",
+              "meaning": "Percentages totaling 100, largest-remainder rounding (PercentSplit)"
+            }
+          ]
+        }
+      ],
+      "storageNote": "Money and ledger updates need ACID, so a relational store is the right choice. Posting an expense inserts the expense, its shares and updates several debts rows in one transaction, matching the single lock in Splitwise. Shard by group (or the lower user id of a pair for 1:1 use) so an expense and its ledger cells live on one shard; cross-group balances are summed at read time. Amounts are bigint cents."
+    },
+    "architecture": {
+      "nodes": [
+        {
+          "id": "client",
+          "label": "Mobile / web client",
+          "kind": "client"
+        },
+        {
+          "id": "svc",
+          "label": "Splitwise service",
+          "kind": "service",
+          "note": "Validates users, applies splits, nets the ledger under one lock/transaction"
+        },
+        {
+          "id": "split",
+          "label": "SplitStrategy",
+          "kind": "service",
+          "note": "Equal, Exact or Percent share computation"
+        },
+        {
+          "id": "simplifier",
+          "label": "DebtSimplifier",
+          "kind": "service",
+          "note": "Greedy matching of largest debtor and creditor"
+        },
+        {
+          "id": "db",
+          "label": "Ledger database",
+          "kind": "store",
+          "note": "users, expenses, expense_shares, debts, settlements"
+        }
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "svc",
+          "label": "add expense / settle / balances"
+        },
+        {
+          "from": "svc",
+          "to": "split",
+          "label": "shares(total)"
+        },
+        {
+          "from": "split",
+          "to": "svc",
+          "label": "shares"
+        },
+        {
+          "from": "svc",
+          "to": "db",
+          "label": "transactional write"
+        },
+        {
+          "from": "db",
+          "to": "svc",
+          "label": "balances"
+        },
+        {
+          "from": "svc",
+          "to": "simplifier",
+          "label": "net balances"
+        },
+        {
+          "from": "simplifier",
+          "to": "svc",
+          "label": "transfers"
+        },
+        {
+          "from": "svc",
+          "to": "client",
+          "label": "result"
+        }
+      ],
+      "flows": [
+        {
+          "name": "Add expense",
+          "steps": [
+            {
+              "from": "client",
+              "to": "svc",
+              "text": "Payer submits total cents, description and a split choice"
+            },
+            {
+              "from": "svc",
+              "to": "split",
+              "text": "Strategy converts the total into per-user shares that sum exactly to it"
+            },
+            {
+              "from": "split",
+              "to": "svc",
+              "text": "Shares map returned; each user must exist"
+            },
+            {
+              "from": "svc",
+              "to": "db",
+              "text": "In one transaction insert the expense and shares, and for each non-payer net a debt toward the payer against any opposite debt"
+            },
+            {
+              "from": "svc",
+              "to": "client",
+              "text": "Return the Expense"
+            }
+          ]
+        },
+        {
+          "name": "Settle up suggestion",
+          "steps": [
+            {
+              "from": "client",
+              "to": "svc",
+              "text": "Ask how the group can settle"
+            },
+            {
+              "from": "db",
+              "to": "svc",
+              "text": "Read the debts ledger and fold it into a net balance per user"
+            },
+            {
+              "from": "svc",
+              "to": "simplifier",
+              "text": "Hand over net balances"
+            },
+            {
+              "from": "simplifier",
+              "to": "svc",
+              "text": "Greedy loop returns at most (nonzero people - 1) transfers"
+            },
+            {
+              "from": "svc",
+              "to": "client",
+              "text": "Return suggested Transfers"
+            }
+          ]
+        }
+      ]
+    },
+    "patterns": [
+      {
+        "name": "Strategy",
+        "kind": "behavioral",
+        "where": "SplitStrategy, EqualSplit, ExactSplit, PercentSplit",
+        "why": "Splitting rules vary per expense but all must output shares summing to the total; the service stays unaware of how.",
+        "alternative": "A switch on split type inside Splitwise: every new rule edits the core service."
+      },
+      {
+        "name": "Greedy heuristic with priority queues",
+        "kind": "behavioral",
+        "where": "DebtSimplifier, Transfer",
+        "why": "Minimizing transfers is NP-hard; matching the largest debtor with the largest creditor zeroes one person per step and bounds transfers by people minus one.",
+        "alternative": "Exact subset-sum partitioning: optimal but exponential."
+      },
+      {
+        "name": "Immutable value record",
+        "kind": "structural",
+        "where": "Expense, Transfer",
+        "why": "An expense is an audit-trail fact; the compact constructor checks shares sum to the total and copies the map so it can never drift.",
+        "alternative": "Mutable expense objects: allow silent edits that desynchronize the ledger."
+      },
+      {
+        "name": "Single coarse lock",
+        "kind": "concurrency",
+        "where": "Splitwise",
+        "why": "An expense touches several ledger cells that must change together; synchronized methods make the multi-cell update atomic.",
+        "alternative": "Per-cell locks: finer but invites deadlock and torn multi-cell updates."
+      }
+    ]
+  },
   "snippets": [
     {
       "id": "percent-split",
