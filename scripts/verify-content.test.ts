@@ -1,0 +1,48 @@
+import { describe, it, expect, afterAll } from "vitest";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { verifyQuestion } from "./verify-content";
+
+const roots: string[] = [];
+function makeQuestion(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "verify-"));
+  roots.push(root);
+  const dir = join(root, "q99-tmp");
+  mkdirSync(join(dir, "src"), { recursive: true });
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, "src", name), body);
+  return dir;
+}
+afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
+
+const demo = (body: string) =>
+  `package archetype.q99;\npublic class Demo { public static void main(String[] a) { ${body} } }\n`;
+
+describe("verifyQuestion", () => {
+  it("passes for the sample question", async () => {
+    const r = await verifyQuestion(resolve("content/q00-sample"));
+    expect(r.errors).toEqual([]);
+    expect(r.ok).toBe(true);
+  });
+
+  it("fails with javac error on a syntax error", async () => {
+    const dir = makeQuestion({ "Demo.java": "package archetype.q99; public class Demo { int x = ; }" });
+    const r = await verifyQuestion(dir);
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("javac");
+  });
+
+  it("fails on TODO markers", async () => {
+    const dir = makeQuestion({ "Demo.java": demo("// TODO finish") });
+    const r = await verifyQuestion(dir);
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("TODO");
+  });
+
+  it("fails when Demo exits non-zero (assertion)", async () => {
+    const dir = makeQuestion({ "Demo.java": demo("assert 1 == 2 : \"boom\";") });
+    const r = await verifyQuestion(dir);
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("boom");
+  });
+});
