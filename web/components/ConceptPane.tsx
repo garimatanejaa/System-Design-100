@@ -25,7 +25,7 @@ export function safeLink(href: string): { kind: "internal" | "external"; href: s
 function ReadFirst({ href }: { href: string }) {
   const l = safeLink(href);
   if (!l) return null;
-  const cls = "text-sm underline";
+  const cls = "text-sm font-semibold underline underline-offset-4";
   return l.kind === "internal" ? (
     <Link href={l.href} className={cls}>Read first →</Link>
   ) : (
@@ -58,14 +58,14 @@ function Browse({ current, onSelect }: { current: Problem; onSelect: (conceptId:
   }, [q, all]);
 
   return (
-    <section className="mt-6 border-t border-[var(--ctp-surface0)] pt-4">
+    <section className="mt-8 border-t border-[var(--line)] pt-5">
       <input
         type="search"
         aria-label="Browse concepts"
         placeholder="Browse concepts across all problems"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        className="w-full rounded border border-[var(--ctp-surface1)] bg-[var(--ctp-mantle)] px-3 py-2"
+        className="browse-input"
       />
       {q && failed && <p className="mt-2 text-sm">Could not load concepts.</p>}
       {q && !failed && all && results.length === 0 && <p className="mt-2 text-sm">No concepts match.</p>}
@@ -77,7 +77,7 @@ function Browse({ current, onSelect }: { current: Problem; onSelect: (conceptId:
             ) : (
               <Link href={`/q/${p.id}/?c=${encodeURIComponent(c.id)}`} className="underline">{c.title}</Link>
             )}
-            <span className="ml-2 text-xs text-[var(--ctp-subtext)]">{p.title}</span>
+            <span className="ml-2 text-xs text-[var(--muted)]">{p.title}</span>
           </li>
         ))}
       </ul>
@@ -94,9 +94,9 @@ function Card({ problem, concept, onMark }: { problem: Problem; concept: Concept
     onMark?.(concept.id, result);
   };
   return (
-    <article>
-      <p className="text-xs uppercase tracking-wide text-[var(--ctp-subtext)]">{problem.category}</p>
-      <h2 className="mt-1 text-lg font-semibold">{concept.title}</h2>
+    <article className="concept-card">
+      <p className="eyebrow">{problem.category}</p>
+      <h2 className="mt-2 text-lg font-bold">{concept.title}</h2>
       <p className="mt-2 whitespace-pre-wrap">{concept.question}</p>
       {concept.readFirst && <div className="mt-2"><ReadFirst href={concept.readFirst} /></div>}
       {concept.notes && (
@@ -107,16 +107,16 @@ function Card({ problem, concept, onMark }: { problem: Problem; concept: Concept
       )}
       <div className="mt-4">
         {!revealed ? (
-          <button type="button" onClick={() => setRevealed(true)} className="rounded bg-[var(--ctp-surface1)] px-3 py-1 text-sm">
+          <button type="button" onClick={() => setRevealed(true)} className="btn btn-secondary btn-md">
             Reveal reference
           </button>
         ) : (
           <>
-            <div className="whitespace-pre-wrap rounded border border-[var(--ctp-surface1)] p-3 text-sm">{concept.reference}</div>
-            <div className="mt-2 flex items-center gap-2">
+            <div className="reference-box">{concept.reference}</div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button onClick={() => record("recalled")} className={recorded === "recalled" ? "anim-pop-in" : ""}>Recalled</Button>
               <Button variant="secondary" onClick={() => record("revisit")} className={recorded === "revisit" ? "anim-pop-in" : ""}>Revisit</Button>
-              {recorded && <span role="status" className="text-sm text-[var(--ctp-subtext)]">Marked {recorded}</span>}
+              {recorded && <span role="status" className="text-sm text-[var(--muted)]">Marked {recorded}</span>}
             </div>
           </>
         )}
@@ -143,14 +143,14 @@ export function ConceptPane({
   return (
     <div>
       {total === 0 ? (
-        <p className="text-[var(--ctp-subtext)]">No concept questions for this question yet.</p>
+        <p className="text-[var(--muted)]">No concept questions for this question yet.</p>
       ) : (
         <>
           <Card key={concept.id} problem={problem} concept={concept} onMark={onMark} />
-          <div className="mt-4 flex items-center gap-3">
-            <button type="button" disabled={index === 0} onClick={() => setIndex(index - 1)} className="rounded bg-[var(--ctp-surface0)] px-3 py-1 text-sm disabled:opacity-40">Prev</button>
-            <span className="text-sm">Question {index + 1} / {total}</span>
-            <button type="button" disabled={index >= total - 1} onClick={() => setIndex(index + 1)} className="rounded bg-[var(--ctp-surface0)] px-3 py-1 text-sm disabled:opacity-40">Next</button>
+          <div className="mt-5 flex items-center gap-3">
+            <button type="button" disabled={index === 0} onClick={() => setIndex(index - 1)} className="btn btn-secondary btn-sm">Prev</button>
+            <span className="text-sm text-[var(--muted)]">Question {index + 1} / {total}</span>
+            <button type="button" disabled={index >= total - 1} onClick={() => setIndex(index + 1)} className="btn btn-secondary btn-sm">Next</button>
           </div>
         </>
       )}

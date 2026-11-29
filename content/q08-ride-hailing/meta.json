@@ -1,7 +1,10 @@
 {
   "id": "q08-ride-hailing",
   "n": 8,
-  "title": "Uber / Ola (ride hailing)",
+  "tagline": "Match riders and drivers in real time without double-booking.",
+  "level": "Advanced",
+  "track": "Commerce",
+  "title": "Ride hailing",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",
   "requirements": [

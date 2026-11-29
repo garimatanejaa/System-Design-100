@@ -1,7 +1,10 @@
 {
   "id": "q02-rate-limiter",
   "n": 2,
-  "title": "Rate Limiter (complete guide)",
+  "tagline": "Keep APIs responsive with fair, distributed request limits.",
+  "level": "Advanced",
+  "track": "Infrastructure",
+  "title": "Rate limiter",
   "category": "A. Deep dives",
   "playbookSection": "A. Deep dives (Q1 to Q20)",
   "requirements": [

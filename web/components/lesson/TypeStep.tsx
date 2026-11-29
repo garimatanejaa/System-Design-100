@@ -95,7 +95,7 @@ export function TypeStep({ problem, onComplete, onAllTyped }: { problem: Problem
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Snippets">
+      <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Snippets">
         {snippets.map((s, k) => {
           const done = typed.includes(s.id);
           return (
@@ -105,9 +105,7 @@ export function TypeStep({ problem, onComplete, onAllTyped }: { problem: Problem
               aria-label={`Snippet ${k + 1}: ${s.label}${done ? " (typed)" : ""}`}
               aria-current={k === i ? "true" : undefined}
               onClick={() => k !== i && go(k)}
-              className={`h-9 min-w-9 rounded-full border-2 px-2 text-sm font-extrabold focus-visible:outline-[3px] focus-visible:outline-[var(--pd-yellow)] ${
-                done ? "border-[var(--pd-green)] bg-[var(--pd-green)] text-[var(--pd-on-accent)]" : "border-[var(--ctp-surface1)] bg-[var(--ctp-surface0)] text-[var(--ctp-text)]"
-              } ${k === i ? "ring-2 ring-[var(--pd-blue)]" : ""}`}
+              className={`snip-dot ${done ? "is-done" : ""} ${k === i ? "is-current" : ""}`}
             >
               {k + 1}
             </button>

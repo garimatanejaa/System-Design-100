@@ -1,4 +1,4 @@
-import type { SnippetRef } from "./schema";
+import { LEVELS, TRACKS, type SnippetRef } from "./schema";
 
 export const MIN_SNIPPET_LINES = 20;
 export const MAX_SNIPPET_LINES = 80;
@@ -181,6 +181,9 @@ export function validateMeta(meta: unknown, fileLines?: Record<string, number>, 
 
   for (const k of ["id", "title", "category", "playbookSection", "notes"]) if (!isStr(m[k])) p.push(`${k} must be a non-empty string`);
   if (!Number.isInteger(m.n)) p.push("n must be an integer");
+  if (m.tagline !== undefined && (typeof m.tagline !== "string" || m.tagline.trim() === "" || m.tagline.length > 100)) p.push("tagline must be a non-empty string of at most 100 characters");
+  if (m.level !== undefined && !(LEVELS as readonly unknown[]).includes(m.level)) p.push(`level must be one of ${LEVELS.join(", ")}`);
+  if (m.track !== undefined && !(TRACKS as readonly unknown[]).includes(m.track)) p.push(`track must be one of ${TRACKS.join(", ")}`);
   for (const k of ["requirements", "tradeoffs"]) if (!isStrArr(m[k])) p.push(`${k} must be an array of strings`);
 
   if (!Array.isArray(m.concepts)) p.push("concepts must be an array");
