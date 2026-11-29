@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { loadProblems } from "../lib/data";
+import { loadIndex } from "../lib/data";
+import { questionHref } from "../lib/links";
 import { clearHistory, readHistory, type HistoryEntry } from "../lib/storage";
 
 const SHOWN = 10;
@@ -13,7 +14,7 @@ export function RecentPractice({ hideWhenEmpty = false, limit = SHOWN }: { hideW
   useEffect(() => {
     setEntries(readHistory());
     let live = true;
-    loadProblems()
+    loadIndex()
       .then((ps) => live && setTitles(Object.fromEntries(ps.map((p) => [p.id, p.title]))))
       .catch(() => {});
     return () => {
@@ -34,7 +35,7 @@ export function RecentPractice({ hideWhenEmpty = false, limit = SHOWN }: { hideW
           <ul className="recent-list">
             {recent.map((e, i) => (
               <li key={`${e.at}-${i}`}>
-                <Link href={`/q/${e.problemId}/`}>{titles[e.problemId] ?? e.problemId}</Link>
+                <Link href={questionHref(e.problemId)}>{titles[e.problemId] ?? e.problemId}</Link>
                 <span className="recent-meta">
                   {e.kind} · {e.refId} · {e.result} · {new Date(e.at).toLocaleDateString()}
                 </span>
