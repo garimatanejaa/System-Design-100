@@ -54,6 +54,9 @@ rejects. Replace the scaffold with real code, remove the marker, and fill in
 - `thinkItThrough`: an object mapping each prompt question to an array of hint bullets.
 - `snippets`: refs into `src/*.java` (1-based, inclusive). Each range must be **20-80 lines** and
   start and end on class/method boundaries (a declaration through its closing brace).
+  The verifier enforces this: the first line must be a type/method/field declaration, an annotation
+  (`@`), or a comment start (`/**`, `/*`, `//`) - never a statement, a `*` continuation, `}` or a blank
+  line - and the last line, trimmed, must be exactly `}`. Re-check ranges after editing the source.
   `autoSnippets` in `scripts/lib/snippets.ts` proposes boundary-aligned ranges.
 
 ## Verification gate
