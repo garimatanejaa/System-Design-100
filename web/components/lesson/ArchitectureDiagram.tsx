@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { Design, NodeKind } from "../../lib/data";
 import { NODE_H, NODE_W, layoutArchitecture } from "../../lib/architecture";
 import { prefersReducedMotion } from "../../lib/motion";
@@ -31,6 +31,8 @@ export function ArchitectureDiagram({ architecture }: { architecture: Design["ar
   const [flowIdx, setFlowIdx] = useState<number | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const reduced = prefersReducedMotion();
+  const uid = useId();
+  const titleId = `${uid}-title`, descId = `${uid}-desc`, arrowId = `${uid}-arrow`;
 
   const centre = (id: string): Pt | null => {
     const p = layout.positions[id];
@@ -60,14 +62,14 @@ export function ArchitectureDiagram({ architecture }: { architecture: Design["ar
           width={layout.width}
           height={layout.height}
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          aria-labelledby="arch-title arch-desc"
+          aria-labelledby={`${titleId} ${descId}`}
         >
-          <title id="arch-title">Architecture diagram</title>
-          <desc id="arch-desc">
+          <title id={titleId}>Architecture diagram</title>
+          <desc id={descId}>
             {nodes.length} components. {edges.map((e) => `${e.from} to ${e.to}${e.label ? ` (${e.label})` : ""}`).join("; ")}.
           </desc>
           <defs>
-            <marker id="arch-arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0 0L10 5L0 10z" className="arch-arrow" />
             </marker>
           </defs>
@@ -79,19 +81,19 @@ export function ArchitectureDiagram({ architecture }: { architecture: Design["ar
               if (!c || e.from !== e.to) return null;
               const { x, y } = layout.positions[e.from];
               return (
-                <path key={i} className="arch-edge" data-active-edge={active} markerEnd="url(#arch-arrowhead)"
+                <path key={i} className="arch-edge" data-active-edge={active} markerEnd={`url(#${arrowId})`}
                   d={`M${x + NODE_W - 24} ${y} C${x + NODE_W - 24} ${y - 22} ${x + 24} ${y - 22} ${x + 24} ${y}`} />
               );
             }
             return (
               <g key={i}>
-                <line className="arch-edge" data-active-edge={active} markerEnd="url(#arch-arrowhead)" x1={s.a.x} y1={s.a.y} x2={s.b.x} y2={s.b.y} />
+                <line className="arch-edge" data-active-edge={active} markerEnd={`url(#${arrowId})`} x1={s.a.x} y1={s.a.y} x2={s.b.x} y2={s.b.y} />
                 {e.label ? <text className="arch-edge-label" textAnchor="middle" x={(s.a.x + s.b.x) / 2} y={(s.a.y + s.b.y) / 2 - 6}>{e.label}</text> : null}
               </g>
             );
           })}
           {step && activeSeg && !stepHasEdge ? (
-            <line className="arch-edge" data-active-edge="true" markerEnd="url(#arch-arrowhead)" strokeDasharray="6 4"
+            <line className="arch-edge" data-active-edge="true" markerEnd={`url(#${arrowId})`} strokeDasharray="6 4"
               x1={activeSeg.a.x} y1={activeSeg.a.y + 8} x2={activeSeg.b.x} y2={activeSeg.b.y + 8} />
           ) : null}
           {nodes.map((n) => {

@@ -1,19 +1,19 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Design, DesignColumn } from "../../lib/data";
 import "./design.css";
 
 const BADGE: Record<NonNullable<DesignColumn["key"]>, string> = { pk: "PK", fk: "FK", unique: "UQ", index: "IDX" };
 
-function EnumChip({ e }: { e: Design["schema"]["enums"][number] }) {
+function EnumChip({ e, uid }: { e: Design["schema"]["enums"][number]; uid: string }) {
   const [open, setOpen] = useState(false);
-  const id = `enum-${e.name}`;
+  const id = `${uid}-enum`;
   return (
     <li className="rounded-xl border-2 border-[var(--ctp-surface1)] bg-[var(--ctp-surface0)]">
       <button
         type="button"
         aria-expanded={open}
-        aria-controls={id}
+        aria-controls={open ? id : undefined}
         onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left font-bold"
       >
@@ -36,6 +36,7 @@ function EnumChip({ e }: { e: Design["schema"]["enums"][number] }) {
 
 export function SchemaStep({ design }: { design: Design }) {
   const { tables, relations, enums, storageNote } = design.schema;
+  const base = useId();
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -76,7 +77,7 @@ export function SchemaStep({ design }: { design: Design }) {
         <div>
           <h3 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-[var(--ctp-subtext)]">Enums</h3>
           <ul className="space-y-2">
-            {enums.map((e) => <EnumChip key={e.name} e={e} />)}
+            {enums.map((e, i) => <EnumChip key={e.name} e={e} uid={`${base}-${i}`} />)}
           </ul>
         </div>
       ) : null}
