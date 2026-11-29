@@ -97,6 +97,7 @@ Rules enforced by `npm run verify` (errors are prefixed `design:`):
   schema use `table.column` and are exempt from the Java check.
 - `patterns[].where` is a comma-separated list of Java type names; each must exist as a
   class, interface, record or enum in `src/` (nested allowed).
+- Relation direction: for `1-n`, `from` is the one/parent side and `to` is the many/child side.
 - Relation endpoints must be declared tables; edge endpoints and flow step `from`/`to` must be node ids.
 - Minimum content: at least 2 tables (or `tables: []` plus a `storageNote` for in-memory-only
   questions), at least 3 nodes, at least 2 patterns, at least 1 flow with at least 1 step.

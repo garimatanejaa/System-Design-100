@@ -214,7 +214,7 @@
         },
         {
           "name": "booking_seats",
-          "purpose": "Seats belonging to a booking.",
+          "purpose": "Seats belonging to a booking. (flight_id, seat_id) is the composite unique key, so a seat is booked at most once per flight.",
           "columns": [
             {
               "name": "booking_id",
@@ -224,13 +224,14 @@
             {
               "name": "flight_id",
               "type": "varchar(16)",
-              "key": "fk"
+              "key": "fk",
+              "note": "Other half of the composite unique key (flight_id, seat_id)"
             },
             {
               "name": "seat_id",
               "type": "varchar(8)",
-              "key": "unique",
-              "note": "With flight_id: a seat can be booked only once"
+              "key": "fk",
+              "note": "Part of the composite unique key (flight_id, seat_id), unique only together with flight_id; references seats"
             }
           ]
         }
