@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"archetype/server/internal/highlight"
+	"archetype/server/internal/store"
 )
 
 const (
@@ -91,4 +94,38 @@ func IsDeclarationStart(line string) bool {
 		return true
 	}
 	return matchDecl(t) || ctorRe.MatchString(t)
+}
+
+// BuildSnippets cuts, strips and highlights every snippet ref of q. Source is
+// CRLF-normalized, comments and blank lines are removed before highlighting,
+// and Chars counts UTF-16 code units like JS String.length.
+func BuildSnippets(q store.Question) ([]store.Snippet, error) {
+	out := make([]store.Snippet, 0, len(q.Snippets))
+	for _, ref := range q.Snippets {
+		var src *store.JavaFile
+		for i := range q.JavaFiles {
+			p := q.JavaFiles[i].Path
+			if p == ref.File || p == "src/"+ref.File {
+				src = &q.JavaFiles[i]
+				break
+			}
+		}
+		if src == nil {
+			return nil, fmt.Errorf("question %s snippet %s: java file %q not found", q.ID, ref.ID, ref.File)
+		}
+		raw, _, err := CutSnippet(strings.ReplaceAll(src.Source, "\r\n", "\n"), ref.StartLine, ref.EndLine)
+		if err != nil {
+			return nil, fmt.Errorf("question %s snippet %s: %w", q.ID, ref.ID, err)
+		}
+		code := StripForTyping(raw)
+		h, err := highlight.Java(code)
+		if err != nil {
+			return nil, fmt.Errorf("question %s snippet %s: highlight: %w", q.ID, ref.ID, err)
+		}
+		ref.Code, ref.HTML = code, h
+		ref.Lines = strings.Count(code, "\n") + 1
+		ref.Chars = utf16Len(code)
+		out = append(out, ref)
+	}
+	return out, nil
 }
