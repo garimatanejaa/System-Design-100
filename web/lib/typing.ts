@@ -57,8 +57,8 @@ export function matchProgress(
         pos += unit;
         continue;
       }
-      if (pos < total && tgt[pos] === c) {
-        pos += 1;
+      if (tgt.startsWith(c, pos)) {
+        pos += c.length;
         continue;
       }
       mismatchAt = pos;

@@ -53,4 +53,13 @@ describe("typing", () => {
     expect(r.ok).toBe(false);
     expect(r.firstMismatchLine).toBe(3);
   });
+  it("correctly typed emoji matches and completes", () => {
+    const r = matchProgress("a\n\u{1F600}b", "a\n\u{1F600}b", T);
+    expect(r).toMatchObject({ ok: true, complete: true, firstMismatchLine: null });
+  });
+  it("wrong emoji mismatches on the right line", () => {
+    const r = matchProgress("a\nb\n\u{1F600}", "a\nb\n\u{1F601}", T);
+    expect(r.ok).toBe(false);
+    expect(r.firstMismatchLine).toBe(3);
+  });
 });
