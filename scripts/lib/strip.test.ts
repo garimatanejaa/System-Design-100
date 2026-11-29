@@ -21,6 +21,11 @@ describe("stripForTyping", () => {
   it("block comment after code on same line, closing on a later line", () => {
     expect(s("int a; /* start\n still comment */ int b;")).toBe("int a;\n int b;");
   });
+  it("a comment between two tokens does not glue them", () => {
+    expect(s("int/**/x;")).toBe("int x;");
+    expect(s("a /**/ b")).toBe("a  b");
+    expect(s("f(/**/x)")).toBe("f(x)");
+  });
   it("leaves comment markers inside strings alone", () => {
     expect(s('String u = "http://x"; // c')).toBe('String u = "http://x";');
     expect(s('String u = "/* not */";')).toBe('String u = "/* not */";');

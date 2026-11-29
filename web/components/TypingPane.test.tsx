@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { TypingPane, TAB_KEY } from "./TypingPane";
+import { TypingPane } from "./TypingPane";
 import { readHistory } from "../lib/storage";
 import type { Problem } from "../lib/data";
 
@@ -102,33 +102,22 @@ describe("TypingPane extras", () => {
     expect(readHistory()).toHaveLength(2);
   });
 
-  // Replaced behaviour: indentation is auto-filled after Enter, so Tab at the start of line content is
-  // swallowed (previously it appended "\t" and advanced by one indent unit).
-  it("Tab on is intercepted but ignored once the indent is auto-filled", () => {
+  // Replaced behaviour: the "Tab indents" toggle is gone (indent is auto-filled), and Tab is never
+  // intercepted so keyboard users can move focus out of the typing box.
+  it("Tab is not intercepted and does not touch the value; no Tab indents checkbox", () => {
     render(<TypingPane problem={problem2} />);
     fireEvent.change(box(), { target: { value: "a {\n" } });
     expect(box().value).toBe("a {\n    ");
-    expect(fireEvent.keyDown(box(), { key: "Tab" })).toBe(false); // default prevented
-    expect(box().value).toBe("a {\n    ");
-    expect(screen.getByRole("status").textContent).toContain("8 / 12 — match");
-  });
-
-  it("Tab off is not intercepted and does not touch the value", () => {
-    render(<TypingPane problem={problem2} />);
-    fireEvent.click(screen.getByLabelText("Tab indents"));
-    fireEvent.change(box(), { target: { value: "a {\n" } });
     expect(fireEvent.keyDown(box(), { key: "Tab" })).toBe(true);
     expect(box().value).toBe("a {\n    ");
+    expect(screen.queryByLabelText("Tab indents")).toBeNull();
   });
 
-  it("Tab indents toggle persists across remount", () => {
-    const { unmount } = render(<TypingPane problem={problem2} />);
-    expect((screen.getByLabelText("Tab indents") as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByLabelText("Tab indents"));
-    expect(JSON.parse(localStorage.getItem(TAB_KEY)!)).toBe(false);
-    unmount();
+  it("Escape still leaves the box", () => {
     render(<TypingPane problem={problem2} />);
-    expect((screen.getByLabelText("Tab indents") as HTMLInputElement).checked).toBe(false);
+    box().focus();
+    fireEvent.keyDown(box(), { key: "Escape" });
+    expect(document.activeElement).not.toBe(box());
   });
 
   it("Prev/Next switch snippets", () => {
@@ -251,5 +240,21 @@ describe("whitespace leniency", () => {
     render(<TypingPane problem={p} />);
     type("a", "X", "\n");
     expect(box().value).toBe("aX\n");
+  });
+
+  it("multi-char deletion landing right after a newline refills the indent", () => {
+    render(<TypingPane problem={p} />);
+    type(..."a {\nb;");
+    expect(box().value).toBe("a {\n    b;");
+    fireEvent.change(box(), { target: { value: "a {\n" } }); // Ctrl+Backspace / selection delete
+    expect(box().value).toBe("a {\n    ");
+  });
+
+  it("deleting back into the middle of a line adds nothing", () => {
+    render(<TypingPane problem={p} />);
+    type(..."a {\nb;");
+    fireEvent.change(box(), { target: { value: "a {\n    " } }); // wipes "b;" only
+    fireEvent.change(box(), { target: { value: "a" } });
+    expect(box().value).toBe("a");
   });
 });

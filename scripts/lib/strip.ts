@@ -23,6 +23,7 @@ export function stripForTyping(source: string): string {
         const body = s.slice(i, end + 2);
         i = end + 2;
         if (body.includes("\n")) out += "\n";
+        else if (/[\w$]/.test(out[out.length - 1] ?? "") && /[\w$]/.test(s[i] ?? "")) out += " "; // don't glue tokens
       }
     } else if (c === '"' && s.startsWith('"""', i)) {
       const end = s.indexOf('"""', i + 3);
