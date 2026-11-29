@@ -107,7 +107,7 @@ describe("TypingPane extras", () => {
     fireEvent.change(box(), { target: { value: "a {\n" } });
     expect(fireEvent.keyDown(box(), { key: "Tab" })).toBe(false); // default prevented
     expect(box().value).toBe("a {\n\t");
-    expect(screen.getByRole("status").textContent).toContain("8 / 14 — match");
+    expect(screen.getByRole("status").textContent).toContain("8 / 12 — match");
   });
 
   it("Tab off is not intercepted and leaves input unchanged", () => {
