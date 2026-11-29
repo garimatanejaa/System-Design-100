@@ -101,3 +101,64 @@ describe("validateMeta", () => {
     expect(validateMeta(m, files).join("\n")).toContain("Nope.java");
   });
 });
+
+import { autoSnippetsWithSkipped } from "./snippets";
+
+const body = (n: number, indent = "        ") => Array.from({ length: n }, (_, i) => `${indent}x += ${i};`);
+
+describe("autoSnippets signature handling", () => {
+  it("starts at the first line of a wrapped signature", () => {
+    const src = ["class W {", "    public int a(", "            int p,", "            int q) {", ...body(22), "        return p;", "    }", "}"].join("\n");
+    const r = autoSnippets("W.java", src);
+    expect(r.length).toBe(1);
+    expect(src.split("\n")[r[0].startLine - 1]).toContain("class W");
+    const big = ["class W {", ...Array(5).fill("    int f;"), "    public int a(", "            int p,", "            int q) {", ...body(72), "    }", "}"].join("\n");
+    const r2 = autoSnippets("W.java", big);
+    expect(r2.length).toBeGreaterThan(0);
+    for (const s of r2) expect(big.split("\n")[s.startLine - 1]).not.toMatch(/^\s*int q\) \{/);
+    expect(big.split("\n")[r2[0].startLine - 1]).toContain("public int a(");
+  });
+  it("handles Allman braces", () => {
+    const src = ["class A", "{", "    int f;", "    public int a(int p)", "    {", ...body(80), "    }", "    public int b(int p)", "    {", ...body(20), "    }", "}"].join("\n");
+    const lines = src.split("\n");
+    const r = autoSnippets("A.java", src);
+    expect(r.length).toBeGreaterThan(0);
+    for (const s of r) expect(lines[s.startLine - 1].trim()).not.toBe("{");
+    expect(lines[r[0].startLine - 1]).toContain("public int");
+  });
+});
+
+describe("autoSnippetsWithSkipped", () => {
+  it("reports an oversize method", () => {
+    const src = ["class B {", "    public int huge(int x) {", ...body(88), "        return x;", "    }", method("ok", 20), "}"].join("\n");
+    const r = autoSnippetsWithSkipped("B.java", src);
+    expect(r.skipped.some((s) => s.reason === "oversize" && s.label.includes("huge"))).toBe(true);
+    expect(r.snippets.length).toBe(1);
+  });
+  it("reports a tiny class", () => {
+    const r = autoSnippetsWithSkipped("T.java", "class T {\n    void x() {}\n}\n");
+    expect(r.snippets).toEqual([]);
+    expect(r.skipped).toEqual([expect.objectContaining({ reason: "undersize", startLine: 1, endLine: 3 })]);
+  });
+  it("drops nothing on the well-formed sample and covers every method", () => {
+    const r = autoSnippetsWithSkipped("Big.java", sample);
+    expect(r.skipped).toEqual([]);
+    const lines = sample.split("\n");
+    lines.forEach((l, i) => {
+      if (/public int \w+\(/.test(l)) expect(r.snippets.some((s) => s.startLine <= i + 1 && i + 1 <= s.endLine)).toBe(true);
+    });
+  });
+});
+
+describe("validateMeta start-line sanity", () => {
+  it("rejects a snippet starting at a comment tail, brace or blank line", () => {
+    const src = ["/**", " * doc", " */", "class A {", "}", "", ...Array(30).fill("int x;")].join("\n");
+    const n = src.split("\n").length;
+    for (const start of [3, 5, 6]) {
+      const m = goodMeta(); m.snippets = [ref({ startLine: start, endLine: start + 20 })];
+      expect(validateMeta(m, { "A.java": n }, { "A.java": src }).join("\n")).toContain("mid-construct");
+    }
+    const ok = goodMeta(); ok.snippets = [ref({ startLine: 1, endLine: 21 })];
+    expect(validateMeta(ok, { "A.java": n }, { "A.java": src })).toEqual([]);
+  });
+});

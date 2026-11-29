@@ -49,21 +49,57 @@ const LEADING = /^\s*(@\w+|\/\*\*?|\*|\/\/)/;
 
 interface Unit { start: number; end: number; label: string } // 1-based inclusive
 
+export interface SkippedRange {
+  startLine: number;
+  endLine: number;
+  reason: "oversize" | "undersize";
+  label: string;
+}
+
 /** Split a Java file into 20-80 line chunks that start at a declaration and end at its closing brace. */
 export function autoSnippets(file: string, source: string): SnippetRef[] {
+  return autoSnippetsWithSkipped(file, source).snippets;
+}
+
+/** Like autoSnippets, but also reports code that could not be placed in any 20-80 line chunk. */
+export function autoSnippetsWithSkipped(file: string, source: string): { snippets: SnippetRef[]; skipped: SkippedRange[] } {
   const lines = source.split("\n");
   const { open, close } = braceDeltas(lines);
+  const skipped: SkippedRange[] = [];
 
-  // Find declarations opening at depth 0 (types) and depth 1 (members).
+  // Walk up from a header line to the real start of the declaration: through wrapped
+  // signature lines, and through contiguous comment/annotation lines.
+  const extendUp = (idx: number): number => {
+    let s = idx;
+    while (s > 0) {
+      const prev = lines[s - 1].trim();
+      if (prev === "") break;
+      if (LEADING.test(prev)) { s--; continue; }
+      if (/[;{}]$/.test(prev)) break;
+      s--; // continuation of a wrapped signature
+    }
+    return s;
+  };
+  const labelOf = (start: number, end: number) => {
+    let i = start;
+    while (i < end && LEADING.test(lines[i].trim())) i++;
+    const first = lines[i].trim().replace(/\s*\{.*$/, "");
+    return first === "" ? lines[end].trim() : first;
+  };
+
   type Decl = { start: number; end: number; depth: number; isType: boolean };
   const decls: Decl[] = [];
-  const stack: { idx: number; depth: number; isType: boolean }[] = [];
+  const stack: { start: number; depth: number; isType: boolean }[] = [];
   let depth = 0;
   for (let i = 0; i < lines.length; i++) {
     const text = lines[i];
     if (open[i] > 0 && depth <= 1 && !/^\s*(\/\/|\*|\/\*)/.test(text)) {
-      const isType = TYPE_DECL.test(text);
-      if (depth === 0 ? isType : true) stack.push({ idx: i, depth, isType });
+      // Allman style: a bare "{" belongs to the header on the previous line(s).
+      const hdr = text.trim().startsWith("{") && i > 0 ? i - 1 : i;
+      const start = extendUp(hdr);
+      const header = lines.slice(start, i + 1).filter((l) => !LEADING.test(l.trim())).join(" ");
+      const isType = TYPE_DECL.test(header);
+      if (depth === 0 ? isType : true) stack.push({ start, depth, isType });
     }
     for (let k = 0; k < open[i]; k++) depth++;
     for (let k = 0; k < close[i]; k++) {
@@ -71,29 +107,22 @@ export function autoSnippets(file: string, source: string): SnippetRef[] {
       const top = stack[stack.length - 1];
       if (top && depth === top.depth) {
         stack.pop();
-        decls.push({ start: top.idx, end: i, depth: top.depth, isType: top.isType });
+        decls.push({ start: top.start, end: i, depth: top.depth, isType: top.isType });
       }
     }
   }
   decls.sort((a, b) => a.start - b.start);
 
-  const extendUp = (idx: number): number => {
-    let s = idx;
-    while (s > 0 && LEADING.test(lines[s - 1])) s--;
-    return s;
-  };
-  const labelOf = (idx: number) => lines[idx].trim().replace(/\s*\{.*$/, "");
-
   // Flatten to units: whole top-level types that fit, otherwise their depth-1 members.
   const units: Unit[] = [];
   for (const t of decls.filter((d) => d.depth === 0)) {
-    const s = extendUp(t.start);
-    if (t.end - s + 1 <= MAX_SNIPPET_LINES) {
-      units.push({ start: s + 1, end: t.end + 1, label: labelOf(t.start) });
+    if (t.end - t.start + 1 <= MAX_SNIPPET_LINES) {
+      units.push({ start: t.start + 1, end: t.end + 1, label: labelOf(t.start, t.end) });
     } else {
       for (const m of decls.filter((d) => d.depth === 1 && d.start > t.start && d.end < t.end)) {
-        const ms = extendUp(m.start);
-        if (m.end - ms + 1 <= MAX_SNIPPET_LINES) units.push({ start: ms + 1, end: m.end + 1, label: labelOf(m.start) });
+        const u = { start: m.start + 1, end: m.end + 1, label: labelOf(m.start, m.end) };
+        if (m.end - m.start + 1 <= MAX_SNIPPET_LINES) units.push(u);
+        else skipped.push({ startLine: u.start, endLine: u.end, reason: "oversize", label: u.label });
       }
     }
   }
@@ -111,11 +140,17 @@ export function autoSnippets(file: string, source: string): SnippetRef[] {
   }
   if (cur) chunks.push(cur);
 
-  // Drop chunks that are too small (they cannot be extended without breaking boundaries).
   const base = file.replace(/^.*[\\/]/, "").replace(/\.java$/, "");
-  return chunks
-    .filter((c) => c.end - c.start + 1 >= MIN_SNIPPET_LINES)
-    .map((c, i) => ({ id: `${base}-${i + 1}`, file, startLine: c.start, endLine: c.end, label: c.label }));
+  const kept = chunks.filter((c) => {
+    if (c.end - c.start + 1 >= MIN_SNIPPET_LINES) return true;
+    skipped.push({ startLine: c.start, endLine: c.end, reason: "undersize", label: c.label });
+    return false;
+  });
+  skipped.sort((x, y) => x.startLine - y.startLine);
+  return {
+    snippets: kept.map((c, i) => ({ id: `${base}-${i + 1}`, file, startLine: c.start, endLine: c.end, label: c.label })),
+    skipped,
+  };
 }
 
 const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0;
@@ -125,7 +160,7 @@ const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) 
  * Validate parsed meta.json. `fileLines` (optional) maps source file name -> line count,
  * enabling snippet file/range checks against the real sources.
  */
-export function validateMeta(meta: unknown, fileLines?: Record<string, number>): string[] {
+export function validateMeta(meta: unknown, fileLines?: Record<string, number>, sources?: Record<string, string>): string[] {
   const p: string[] = [];
   if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return ["meta must be an object"];
   const m = meta as Record<string, unknown>;
@@ -175,6 +210,10 @@ export function validateMeta(meta: unknown, fileLines?: Record<string, number>):
         const len = fileLines[o.file];
         if (len === undefined) p.push(`${tag} references unknown file ${o.file}`);
         else if ((b as number) > len) p.push(`${tag} (${String(o.id)}) ends at line ${b}, beyond ${o.file} length ${len}`);
+        else if (sources && typeof sources[o.file] === "string") {
+          const first = sources[o.file].split("\n")[(a as number) - 1] ?? "";
+          if (/^\s*(\*|\}|$)/.test(first)) p.push(`${tag} (${String(o.id)}) starts mid-construct at ${o.file}:${a} ("${first.trim()}")`);
+        }
       }
     });
   }
