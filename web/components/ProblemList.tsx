@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { IndexEntry } from "../lib/data";
+import { isFinished, questionFraction, readProgress, stepsFor, type QuestionProgress } from "../lib/progress";
+import { ProgressBar } from "./ui/ProgressBar";
 
 export function groupByCategory(entries: IndexEntry[], query: string): [string, IndexEntry[]][] {
   const q = query.trim().toLowerCase();
@@ -17,34 +19,59 @@ export function groupByCategory(entries: IndexEntry[], query: string): [string, 
 
 export function ProblemList({ entries }: { entries: IndexEntry[] }) {
   const [query, setQuery] = useState("");
+  const [progress, setProgress] = useState<Record<string, QuestionProgress>>({});
+  useEffect(() => setProgress(readProgress()), []);
   const groups = useMemo(() => groupByCategory(entries, query), [entries, query]);
   return (
     <div className="mx-auto max-w-3xl px-4 py-6">
+      <h1 className="mb-1 text-2xl font-extrabold">Ready to practice?</h1>
+      <p className="mb-5 text-[var(--ctp-subtext)]">Pick a question, learn it step by step, and type it from memory.</p>
       <input
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search by title or category"
         aria-label="Search problems"
-        className="mb-6 w-full rounded border border-[var(--ctp-surface1)] bg-[var(--ctp-mantle)] px-3 py-2"
+        className="mb-6 w-full rounded-2xl border-2 border-[var(--ctp-surface1)] bg-[var(--pd-card)] px-4 py-3 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--pd-yellow)]"
       />
       {groups.length === 0 ? (
         <p className="text-[var(--ctp-subtext)]">No problems match &ldquo;{query}&rdquo;.</p>
       ) : (
         groups.map(([category, items]) => (
           <section key={category} className="mb-6">
-            <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-[var(--ctp-subtext)]">{category}</h2>
-            <ul className="divide-y divide-[var(--ctp-surface0)] rounded border border-[var(--ctp-surface0)]">
-              {items.map((e) => (
-                <li key={e.id}>
-                  <Link href={`/q/${e.id}/`} className="flex items-center justify-between px-3 py-2 hover:bg-[var(--ctp-surface0)]">
-                    <span>{e.title}</span>
-                    <span className="text-xs text-[var(--ctp-subtext)]">
-                      {e.snippetCount} snippets · {e.conceptCount} concepts
-                    </span>
-                  </Link>
-                </li>
-              ))}
+            <h2 className="mb-3 text-sm font-extrabold uppercase tracking-wide text-[var(--pd-blue-text)]">{category}</h2>
+            <ul className="grid gap-3">
+              {items.map((e) => {
+                const steps = stepsFor({ design: e.hasDesign ? {} : undefined });
+                const q = progress[e.id];
+                const frac = questionFraction(q, steps);
+                const finished = isFinished(q, steps);
+                const started = frac > 0 || (q?.skipped.length ?? 0) > 0;
+                return (
+                  <li key={e.id}>
+                    <Link href={`/q/${e.id}/`} className="q-card">
+                      <span className="q-badge" aria-hidden="true">{e.n}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2 font-extrabold">
+                          <span>{e.title}</span>
+                          {finished ? (
+                            <span role="img" aria-label="Finished" className="q-check anim-pop-in">✓</span>
+                          ) : null}
+                        </span>
+                        <span className="block text-xs text-[var(--ctp-subtext)]">
+                          {e.snippetCount} snippets · {e.conceptCount} concepts
+                        </span>
+                        <span className="mt-2 block">
+                          <ProgressBar value={frac} label={`${e.title} progress`} />
+                        </span>
+                      </span>
+                      <span className={`btn btn-md ${finished ? "btn-ghost" : "btn-primary"}`} aria-hidden="true">
+                        {finished ? "Review" : started ? "Continue" : "Start"}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ))

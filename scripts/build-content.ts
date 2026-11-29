@@ -23,6 +23,7 @@ export interface IndexEntry {
   category: string;
   snippetCount: number;
   conceptCount: number;
+  hasDesign: boolean;
 }
 
 export interface BuildOptions {
@@ -59,7 +60,7 @@ export async function buildContent({ contentRoot, outDir }: BuildOptions): Promi
   }
   problems.sort((a, b) => a.n - b.n);
   const index: IndexEntry[] = problems.map((p) => ({
-    id: p.id, n: p.n, title: p.title, category: p.category, snippetCount: p.snippets.length, conceptCount: p.concepts.length,
+    id: p.id, n: p.n, title: p.title, category: p.category, snippetCount: p.snippets.length, conceptCount: p.concepts.length, hasDesign: Boolean(p.design),
   }));
 
   mkdirSync(outDir, { recursive: true });

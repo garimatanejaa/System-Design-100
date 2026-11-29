@@ -109,3 +109,13 @@ a {
   .anim-pop-in, .anim-shake, .anim-bounce-soft { animation: none; }
   .btn, .progress-fill { transition: none; }
 }
+
+/* ---- Home question cards ---- */
+.q-card { display: flex; align-items: center; gap: 0.9rem; padding: 0.9rem 1rem; border-radius: 1.25rem; border: 2px solid var(--ctp-surface1); background: var(--pd-card); color: var(--ctp-text); text-decoration: none; box-shadow: 0 4px 0 var(--pd-card-shadow); transition: transform 100ms ease, box-shadow 100ms ease; }
+.q-card:hover { transform: translateY(-3px); box-shadow: 0 7px 0 var(--pd-card-shadow); }
+.q-card:active { transform: translateY(4px); box-shadow: 0 0 0 transparent; }
+.q-card:focus-visible { outline: 3px solid var(--pd-yellow); outline-offset: 3px; }
+.q-badge { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; border-radius: 0.9rem; background: var(--pd-blue); color: var(--pd-on-accent); font-weight: 800; }
+.q-check { display: inline-flex; align-items: center; justify-content: center; width: 1.4rem; height: 1.4rem; border-radius: 999px; background: var(--pd-green); color: var(--pd-on-accent); font-size: 0.85rem; font-weight: 800; }
+@media (max-width: 480px) { .q-card { flex-wrap: wrap; } .q-card > .btn { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .q-card { transition: none; } .q-card:hover, .q-card:active { transform: none; } }
